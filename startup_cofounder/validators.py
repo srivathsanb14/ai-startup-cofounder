@@ -16,11 +16,11 @@ from datetime import date
 from typing import Dict, Iterable, List, Optional, Sequence
 from urllib.parse import urlparse
 
-SOURCE_TYPES = ("government_academic", "research_firm", "news_editorial", "reference", "official_vendor", "app_store",
-                "forum_community", "stats_aggregator", "blog_other")
-CREDIBILITY = {"government_academic": "high", "research_firm": "medium", "news_editorial": "medium",
-               "reference": "medium", "official_vendor": "self", "app_store": "self", "forum_community": "user_voice",
-               "stats_aggregator": "low", "blog_other": "low"}
+SOURCE_TYPES = ("government_academic", "research_firm", "company_data", "news_editorial", "reference",
+                "official_vendor", "app_store", "forum_community", "stats_aggregator", "blog_other")
+CREDIBILITY = {"government_academic": "high", "research_firm": "medium", "company_data": "medium",
+               "news_editorial": "medium", "reference": "medium", "official_vendor": "self", "app_store": "self",
+               "forum_community": "user_voice", "stats_aggregator": "low", "blog_other": "low"}
 APP_STORES = ("apps.apple.com", "play.google.com", "appbrain.com", "apkpure.com", "apkmirror.com", "appadvice.com",
               "producthunt.com")
 FORUMS = ("reddit.com", "facebook.com", "meetup.com", "quora.com", "discord", "mountainproject.com", "forum",
@@ -29,6 +29,9 @@ REFERENCE = ("wikipedia.org", "britannica.com", "wiktionary.org")
 RESEARCH = ("ibisworld.com", "statista.com", "grandviewresearch.com", "mordorintelligence.com", "alliedmarketresearch.com",
             "fortunebusinessinsights.com", "marketsandmarkets.com", "precedenceresearch.com", "gartner.com",
             "mckinsey.com", "pewresearch.org", "nielsen.com")
+# Free / freemium company databases Ach suggested for private-company financials (funding, headcount, salaries).
+COMPANY_DATA = ("crunchbase.com", "glassdoor.com", "levels.fyi", "wellfound.com", "angel.co", "pitchbook.com",
+                "tracxn.com", "dealroom.co", "opencorporates.com")
 NEWS = ("news.google.com", "nytimes.com", "wsj.com", "washingtonpost.com", "reuters.com", "apnews.com", "bbc.",
         "theguardian.com", "forbes.com", "techcrunch.com", "theverge.com", "cnbc.com", "bloomberg.com",
         "post-gazette.com", "triblive.com", "wesa.fm", "npr.org", "outsideonline.com", "climbing.com", "gripped.com",
@@ -89,6 +92,8 @@ def classify_source(src: dict, vendors: Dict[str, str]) -> str:
         return "reference"
     if any(r in h for r in RESEARCH):
         return "research_firm"
+    if any(h == c or h.endswith("." + c) or c in h for c in COMPANY_DATA):
+        return "company_data"
     if any(n in h for n in NEWS):
         return "news_editorial"
     bare = h.replace("-", "").replace(".", "")

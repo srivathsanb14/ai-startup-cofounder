@@ -28,17 +28,24 @@ SECTION_QUERIES: Dict[str, List[Tuple[str, str]]] = {
                   ("hn_search", "building {category}"), ("wikipedia", "{category}"),
                   ("web_search", "{category} API infrastructure cost")],
     "financial": [("web_search", "{category} pricing plans per month"),
-                  ("web_search", "{category} customer acquisition cost benchmark"), ("news_search", "{category} pricing")],
+                  ("web_search", "{category} customer acquisition cost benchmark"),
+                  ("web_search", "site:crunchbase.com {category} funding"),
+                  ("web_search", "site:glassdoor.com {category} engineer salary"),
+                  ("news_search", "{category} pricing"),
+                  ("news_search", "{category} startup raises funding")],
 }
 
 # Second-pass queries used when the review loop finds a section too thin.
 FOLLOWUP_QUERIES: Dict[str, List[Tuple[str, str]]] = {
     "customer": [("web_search", "{problem} reddit"), ("news_search", "{problem}"), ("hn_search", "{problem}")],
     "competitor": [("web_search", "{category} competitors comparison"), ("web_search", "{category} vs"),
-                   ("news_search", "top {category} companies funding")],
+                   ("news_search", "top {category} companies funding"),
+                   ("web_search", "site:crunchbase.com {category} competitors")],
     "market": [("web_search", "{category} TAM total addressable market"),
                ("news_search", "{category} market forecast billion"), ("web_search", "{category} statistics")],
     "technical": [("web_search", "{category} open source"), ("hn_search", "{category} technical challenges")],
+    "financial": [("web_search", "site:glassdoor.com software engineer salary"),
+                  ("web_search", "site:crunchbase.com {category} seed series A")],
 }
 
 

@@ -82,10 +82,38 @@ Plain-English warnings are added to the report and fed to the synthesizer when:
 - peak funding need > $2M (implies outside capital)
 - no operating break-even within 5 years
 
+## Business-archetype splits
+
+`archetypes.classify` (from the idea brief) labels the idea as one of `saas_subscription`, `marketplace`,
+`consumer_app`, `services`, `hardware`, or `other`. Effects today:
+
+| Archetype | Research | Economics |
+|---|---|---|
+| `saas_subscription` | ARPU / CAC / Glassdoor eng salary seeds | Default lean subscription assumptions |
+| `marketplace` | Take-rate / commission questions + Crunchbase marketplace funding | Same arithmetic; caveats say map take-rate × GMV → monthly contribution |
+| `consumer_app` | App-store pricing + freemium conversion | Low paying-share + store fees |
+| `services` | Hourly / retainer + Glassdoor consultant salary | Capacity (engagements), not seats — called out in checks |
+| `hardware` | BOM / unit COGS + hardware funding | MVP cash treated as placeholder until BOM evidence exists |
+| `other` | Generic pricing + Glassdoor/Crunchbase | Generic caveats |
+
+## External financial sources (desk research)
+
+Ach suggested free / freemium sources for **private** company signals. The pipeline searches public pages via
+`web_search` (no authenticated API keys yet):
+
+| Source | What we look for | Source type |
+|---|---|---|
+| **Crunchbase** (`site:crunchbase.com …`) | Funding rounds, categories, headcount hints | `company_data` |
+| **Glassdoor** (`site:glassdoor.com …`) | Role salary ranges for opex / org assumptions | `company_data` |
+| News RSS | “raises funding” headlines when Crunchbase is thin | `news_editorial` |
+
+Snippets from SERP/HTML are all we get without API keys; paywalled detail is treated as unavailable. See also
+`archetypes.EXTERNAL_FINANCE_SOURCES` and question `Q-O1`.
+
 ## Limits
 
 - It models a **subscription-style** business (recurring revenue per customer). Marketplaces, hardware or
   ad-supported businesses should be read as rough approximations (the agents are asked to map pricing to an
-  equivalent per-customer monthly figure).
+  equivalent per-customer monthly figure); archetype notes make that explicit.
 - No taxes, interest, working capital, seasonality or fundraising dilution.
 - Hiring is a fixed schedule per role, not a function of revenue.

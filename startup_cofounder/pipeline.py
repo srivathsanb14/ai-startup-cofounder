@@ -35,7 +35,7 @@ from typing import Callable, Dict, List, Optional
 
 from . import claims as claimlib
 from . import competitors as comp
-from . import final_review, fininputs, identity, issues as issuelib, quality, retrieval, schemas, scorecard, tokens
+from . import final_review, fininputs, identity, issues as issuelib, metrics, quality, retrieval, schemas, scorecard, tokens
 from . import analyst as analystlib
 from . import brief as brieflib
 from . import questions as qlib
@@ -974,11 +974,7 @@ class Pipeline:
                 "run_limits": self._run_limits.to_dict()},
             frame={"category": r.frame.category, "geography": r.frame.geography, "payer": r.frame.payer,
                    "core": sorted(r.frame.core), "anchors": sorted(r.frame.anchors)},
-            trace=r.trace,
-            run_info={"workflow": QUESTIONS_VERSION, "elapsed_s": round(time.monotonic() - self.started),
-                      "llm": stats, "config": cfg.public(), "models": {
-                          "main": getattr(self.llm, "model", type(self.llm).__name__),
-                          "fast": getattr(self.fast, "model", type(self.fast).__name__)}},
+            trace=r.trace, run_info=self._run_info(QUESTIONS_VERSION, stats, cfg),
             v4={"brief": bd, "questions": results, "question_review": verdicts or {}, "repairs": repair_log,
                 "illustrative_projection": cfg.illustrative_projection})
         self._run = None
@@ -1199,10 +1195,22 @@ class Pipeline:
                                       "payer": r.frame.payer, "core": sorted(r.frame.core),
                                       "anchors": sorted(r.frame.anchors)},
             trace=r.trace + [{"type": "selection", **e} for e in r.selection_log],
-            run_info={"workflow": WORKFLOW_VERSION, "elapsed_s": round(time.monotonic() - self.started),
-                      "llm": stats, "config": cfg.public(), "models": {
-                          "main": getattr(self.llm, "model", type(self.llm).__name__),
-                          "fast": getattr(self.fast, "model", type(self.fast).__name__)}},
+            run_info=self._run_info(WORKFLOW_VERSION, stats, cfg),
         )
         self._run = None
         return result
+
+    def _run_info(self, workflow: str, stats: dict, cfg: Config) -> dict:
+        models = {"main": getattr(self.llm, "model", type(self.llm).__name__),
+                  "fast": getattr(self.fast, "model", type(self.fast).__name__)}
+        elapsed = round(time.monotonic() - self.started)
+        return {
+            "workflow": workflow, "elapsed_s": elapsed, "llm": stats, "config": cfg.public(),
+            "models": models, "metrics": metrics.summarize(llm_stats=stats, elapsed_s=elapsed, models=models),
+            "architecture": {
+                "orchestrator": "custom_python_pipeline",
+                "framework": "none (not LangChain/LangGraph)",
+                "llm_clients": "dual" if models["main"] != models["fast"] else "single",
+                "roles": "many schema-constrained calls over shared evidence; code owns tools and arithmetic",
+            },
+        }

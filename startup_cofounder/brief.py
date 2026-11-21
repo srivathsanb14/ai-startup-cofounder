@@ -16,6 +16,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import List, Optional
 
+from . import archetypes
 from .relevance import GENERIC, guess_geography, guess_payer, terms
 
 BRIEF_SCHEMA = {"type": "object", "properties": {
@@ -84,6 +85,7 @@ class IdeaBrief:
     stage: str = "idea"
     payer: str = "consumer"
     business_model: str = ""
+    archetype: str = "other"  # saas_subscription | marketplace | consumer_app | services | hardware | other
     constraints: List[str] = field(default_factory=list)
     exclusions: List[str] = field(default_factory=list)
     network_product: bool = False
@@ -114,6 +116,8 @@ class IdeaBrief:
             bits.append("geography: %s" % self.geography)
         if self.exclusions:
             bits.append("NOT in scope: %s" % "; ".join(self.exclusions))
+        if self.archetype and self.archetype != "other":
+            bits.append("archetype: %s" % archetypes.label(self.archetype))
         return "\n".join(bits)
 
 
@@ -214,8 +218,13 @@ def build_brief(idea: str, raw: Optional[dict], plan: Optional[dict] = None) -> 
         flags.append("planner categorised the idea as '%s', which adds concepts the founder did not state; used the "
                      "founder's product description instead" % category)
         category = ""
+    archetype = archetypes.classify(
+        " ".join([idea, fields["product"], fields["customer_job"], model]), payer=payer, business_model=model)
+    # Matching / connect-language that already set network_product is a marketplace when both sides matter.
+    if archetype == "other" and NETWORK_RX.search(idea) and payer == "consumer":
+        archetype = "consumer_app"
     b = IdeaBrief(founder_statement=" ".join(idea.split()), geography=geography, stage=stage, payer=payer,
-                  business_model=model, constraints=constraints, exclusions=exclusions,
+                  business_model=model, archetype=archetype, constraints=constraints, exclusions=exclusions,
                   network_product=bool(NETWORK_RX.search(idea)), venue=_first_venue(idea),
                   category=category or fields["product"],
                   riskiest_assumption=_clean(raw.get("riskiest_assumption")), fidelity_flags=flags, **fields)

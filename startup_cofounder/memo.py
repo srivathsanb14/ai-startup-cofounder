@@ -499,6 +499,20 @@ def render_appendix(model: dict, d: dict) -> str:
     ri = d.get("run_info") or {}
     add("- Workflow: %s; models: %s; elapsed: %s s." % (ri.get("workflow", d.get("workflow", "?")),
                                                          ri.get("models", {}), ri.get("elapsed_s", "?")))
+    m = ri.get("metrics") or {}
+    if m:
+        add("- Tokens (est.): prompt ~%s, reply ~%s, total ~%s; LLM wall time %s s (%s of run)." % (
+            m.get("prompt_tokens_est"), m.get("reply_tokens_est"), m.get("total_tokens_est"),
+            m.get("llm_seconds"), ("%.0f%%" % (100 * m["llm_share_of_wall"])) if m.get("llm_share_of_wall") is not None
+            else "?"))
+        if m.get("total_tokens_api"):
+            add("- Tokens (API usage): prompt %s, completion %s, total %s." % (
+                m.get("prompt_tokens_api"), m.get("completion_tokens_api"), m.get("total_tokens_api")))
+        add("- Orchestrator: %s; dual-model: %s." % (m.get("orchestrator"), m.get("dual_model")))
+    arch = ri.get("architecture") or {}
+    if arch:
+        add("- Architecture: %s; LLM clients: %s; framework: %s." % (
+            arch.get("orchestrator"), arch.get("llm_clients"), arch.get("framework")))
     llm = ri.get("llm") or {}
     for k, v in llm.items():
         add("- %s model: %s calls, %s incomplete replies, largest prompt ~%s tokens, %s over context." % (

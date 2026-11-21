@@ -84,9 +84,38 @@ access goes through `Http.get` with a 24-hour disk cache and an offline switch.
 output, without using up retries. `build_llm(config, fast=True)` returns the cheaper model when `LLM_FAST_MODEL` is
 set. `MockLLM` powers the tests and `--mock`.
 
+Each client records **token and timing stats** (estimated prompt/reply tokens, optional API `usage`, seconds,
+per-role breakdown). `metrics.summarize` folds main + fast clients into `run_info.metrics` for every assessment.
+
+### One model vs two, and the orchestrator
+
+| Piece | What we run |
+|---|---|
+| **Orchestrator** | `Pipeline` in `pipeline.py` — a custom Python stage machine with checkpoints, budgets and tool validation |
+| **LLM clients** | **One** by default (`LLM_MODEL`). Optionally **two**: main for judgment / critic / finance, fast for extraction (`LLM_FAST_MODEL`) |
+| **“Agents”** | Roles = system prompt + JSON schema + evidence pack. Not separate OS processes or LangChain AgentExecutors |
+| **Tools** | Owned by Python (`tools/`, `research.py`). Models propose JSON; code decides whether an action is allowed |
+
+So: **many cooperating roles, one (or two) model endpoint(s), one custom orchestrator.** Parallel specialist calls still serialize on a single GPU; concurrency mainly helps I/O (search + page fetch).
+
+### LangChain / LangGraph
+
+**We do not use LangChain or LangGraph.** The graph is explicit Python (plan → research → extract → review → finance →
+synthesize) with disk checkpoints. Reasons: lab machines stay dependency-light; token budgets, schema fallbacks and
+evidence ids are easier to enforce in code we own; the course grades agent design, not framework fluency. A future
+LangGraph port is possible for teaching alignment, but it is not required for correctness.
+
+### Business archetypes (`archetypes.py`)
+
+The research-planning brief classifies a coarse **archetype** (`saas_subscription`, `marketplace`, `consumer_app`,
+`services`, `hardware`, `other`) from the founder's wording. Question catalogs and financial research seeds branch on
+it (including Glassdoor / Crunchbase queries). Economics arithmetic is still mostly subscription-shaped; archetype
+notes warn when that mapping is a stretch.
+
 ### Concurrency
 Retrieval and page fetching are I/O-bound and run in thread pools. Extraction calls run in parallel too, though a
-single local GPU serializes generation, so the large wins come from needing few, short model calls.
+single local GPU serializes generation, so the large wins come from needing few, short model calls. For GPU wall-clock
+and VRAM comparisons across Qwen 7B / 14B (and other OpenAI-compatible hosts), use `scripts/bench_models.py`.
 
 ## Failure handling
 

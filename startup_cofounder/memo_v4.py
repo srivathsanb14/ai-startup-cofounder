@@ -91,9 +91,11 @@ def _render(model: dict) -> (str, Cite):
     L: List[str] = ["# %s" % model["title"], ""]
     L.append("**The founder's idea (verbatim):** %s" % b["founder_statement"])
     L.append("")
-    L.append("Read as: *%s* for **%s**%s; stage: **%s**; paying customer: **%s**." % (
+    arch_label = ((model.get("economics") or {}).get("archetype_label")
+                  or b.get("archetype") or "unspecified")
+    L.append("Read as: *%s* for **%s**%s; stage: **%s**; paying customer: **%s**; archetype: **%s**." % (
         b["product"], b["target_customer"], (" in " + b["geography"]) if b.get("geography") else "", b["stage"],
-        "users" if b["payer"] == "consumer" else "businesses"))
+        "users" if b["payer"] == "consumer" else "businesses", arch_label))
     for flag in b.get("fidelity_flags") or []:
         L.append("> Interpretation check: %s." % flag)
     if b.get("exclusions"):
@@ -268,7 +270,7 @@ def render_appendix(model: dict, v3_appendix: str = "") -> str:
     L = ["# Appendix: evidence, calculations and validation", ""]
     L += ["## A. Idea brief (research-planning agent)", ""]
     for k in ("founder_statement", "product", "target_customer", "problem", "customer_job", "geography", "stage",
-              "payer", "business_model", "network_product", "venue", "category"):
+              "payer", "business_model", "archetype", "network_product", "venue", "category"):
         L.append("- %s: %s" % (k.replace("_", " "), b.get(k) if b.get(k) not in ("", None) else "-"))
     L.append("- interpretation flags: %s" % ("; ".join(b.get("fidelity_flags") or []) or "none"))
     L += ["", "## B. Assumptions map (most important first)", "",

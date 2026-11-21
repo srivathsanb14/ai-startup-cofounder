@@ -20,6 +20,10 @@ experiments to run next. Every claim is labelled **fact** (with a citation you c
 > willingness to pay, and the memo is checked against the computed numbers before it is saved. The report shows
 > execution status separately from research quality. See [docs/RELIABILITY.md](docs/RELIABILITY.md).
 
+> **Ach check-in follow-ups.** Runs now record token + timing metrics; research splits by business archetype;
+> Glassdoor/Crunchbase seeds feed financial questions; architecture (custom orchestrator, not LangChain/LangGraph)
+> is documented. Checklist: [docs/progress/ach_checkin_todos.md](docs/progress/ach_checkin_todos.md).
+
 ---
 
 ## Why this is different from asking a chatbot

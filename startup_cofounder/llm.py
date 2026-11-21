@@ -28,8 +28,21 @@ class OpenAICompatLLM:
         self.config = config
         self.model = model or config.model
         self.budget = None
-        self.stats = {"calls": 0, "incomplete": 0, "errors": 0, "max_prompt_tokens_est": 0, "over_context": 0,
-                      "seconds": 0.0}
+        # Token fields: *_est are character-based (~3.2 chars/token); *_api come from the server when present.
+        self.stats = {
+            "calls": 0, "incomplete": 0, "errors": 0, "over_context": 0, "seconds": 0.0,
+            "max_prompt_tokens_est": 0, "prompt_tokens_est": 0, "reply_tokens_est": 0,
+            "prompt_tokens_api": 0, "completion_tokens_api": 0, "by_role": {},
+        }
+
+    def _bump_role(self, role: str, seconds: float, prompt_est: int, reply_est: int) -> None:
+        key = role or "unknown"
+        row = self.stats["by_role"].setdefault(key, {"calls": 0, "seconds": 0.0,
+                                                     "prompt_tokens_est": 0, "reply_tokens_est": 0})
+        row["calls"] += 1
+        row["seconds"] = round(row["seconds"] + seconds, 3)
+        row["prompt_tokens_est"] += prompt_est
+        row["reply_tokens_est"] += reply_est
 
     def chat(self, messages: Messages, temperature: Optional[float] = None, json_mode: bool = False,
              schema: Optional[dict] = None) -> str:
@@ -44,6 +57,7 @@ class OpenAICompatLLM:
         prompt_est = sum(estimate(m.get("content", "")) for m in messages)
         self.stats["calls"] += 1
         self.stats["max_prompt_tokens_est"] = max(self.stats["max_prompt_tokens_est"], prompt_est)
+        self.stats["prompt_tokens_est"] += prompt_est
         if prompt_est + reply > cfg.context_tokens:
             self.stats["over_context"] += 1  # callers fit prompts; this records any that still overflow
         started = time.monotonic()
@@ -82,13 +96,23 @@ class OpenAICompatLLM:
                 if resp.status_code >= 500:
                     raise LLMError("server error %d: %s" % (resp.status_code, resp.text[:200]))
                 resp.raise_for_status()
-                choice = resp.json()["choices"][0]
-                self.stats["seconds"] += time.monotonic() - started
+                body = resp.json()
+                choice = body["choices"][0]
+                content = choice["message"]["content"] or ""
+                elapsed = time.monotonic() - started
+                self.stats["seconds"] += elapsed
+                reply_est = estimate(content) if content else 0
+                self.stats["reply_tokens_est"] += reply_est
+                usage = body.get("usage") or {}
+                if usage:
+                    self.stats["prompt_tokens_api"] += int(usage.get("prompt_tokens") or 0)
+                    self.stats["completion_tokens_api"] += int(usage.get("completion_tokens") or 0)
+                self._bump_role(role, elapsed, prompt_est, reply_est)
                 if choice.get("finish_reason") == "length":
                     # Incomplete generation: the extractor retries a shorter complete answer (bounded).
                     self.stats["incomplete"] += 1
                     return ""
-                return choice["message"]["content"] or ""
+                return content
             except (requests.RequestException, LLMError, KeyError, ValueError) as exc:
                 last_err = exc
                 attempt += 1

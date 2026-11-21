@@ -46,11 +46,20 @@ Flags: `--dry-run` (print only), `--model NAME`, `--fast-model NAME` (also pulls
 | Setup | Expectation |
 |---|---|
 | 7-8B (qwen2.5:7b, llama3.1:8b) | Works; research is thin, occasional malformed JSON, more critic redos |
-| 14B (qwen2.5:14b) | Good sweet spot for laptops with 16GB+ |
+| 14B (qwen2.5:14b) | Good sweet spot for laptops with 16GB+ / lab GPUs |
 | 32B+ or hosted vLLM | Best quality; follows the schema and cites reliably |
 
 Other servers: vLLM (`--served-model-name`), llama.cpp (`llama-server`), LM Studio all expose
 `/v1/chat/completions`; set `LLM_BASE_URL` and `LLM_MODEL` accordingly.
+
+To compare GPU wall-clock and (on Ollama) loaded VRAM before a long run:
+
+```bash
+.venv/bin/python scripts/bench_models.py --models qwen2.5:7b-instruct qwen2.5:14b-instruct
+```
+
+Every assessment JSON includes `run_info.metrics` (estimated tokens, LLM seconds, dual-model flag) for Ach-style
+reporting. See [progress/ach_checkin_todos.md](progress/ach_checkin_todos.md).
 
 ## Search providers
 

@@ -22,6 +22,8 @@ import re
 import statistics
 from typing import Dict, List, Optional, Sequence
 
+from . import archetypes
+
 PRICE_RX = re.compile(r"(?:US)?\$\s?(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:/|per|a|an)?\s*(month|mo|year|yr|annual|week|"
                       r"session|visit|class|day)?", re.I)
 FREE_RX = re.compile(r"\b(free|no cost|\$0)\b", re.I)
@@ -173,10 +175,17 @@ def build(brief, wtp_findings: Sequence[dict] = (), comp_prices: Sequence[dict] 
     if contrib_paying <= 0:
         checks.append("Each paying user loses money after fees and variable costs at this price.")
     sufficient = price["basis"] == "evidence" and bool(market)
-    out = {"stage": brief.stage, "payer": brief.payer, "base_scenario": base_key, "assumptions": A,
+    arch = getattr(brief, "archetype", "") or archetypes.classify(
+        " ".join([getattr(brief, "founder_statement", ""), getattr(brief, "product", ""),
+                  getattr(brief, "business_model", "")]),
+        payer=brief.payer, business_model=getattr(brief, "business_model", ""))
+    checks = list(checks) + archetypes.economics_notes(arch)
+    out = {"stage": brief.stage, "payer": brief.payer, "archetype": arch,
+           "archetype_label": archetypes.label(arch), "base_scenario": base_key, "assumptions": A,
            "unit": {"contribution_per_paying_month": round(contrib_paying, 2),
                     "contribution_per_active_month": round(contrib_active, 3)},
            "scenarios": scen, "sensitivity": grid, "market_check": market, "checks": checks,
+           "external_finance_sources": list(archetypes.EXTERNAL_FINANCE_SOURCES),
            "inputs_sufficient_for_projection": sufficient, "projection": None,
            "projection_note": ("not produced: price and reachable-market inputs are not evidence-based" if not
                                (sufficient or illustrative) else "")}

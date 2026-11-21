@@ -13,6 +13,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Dict, List, Optional, Sequence
 
+from . import archetypes
 from .relevance import GENERIC, terms
 
 
@@ -79,11 +80,24 @@ def catalog(brief, competitors: Sequence[str] = ()) -> List[Question]:
                  extract="observed spending or stated willingness to pay by these customers (not vendor prices)",
                  keywords=_kw(cat + " pay price paid subscription free"), must=MONEY),
         Question("Q-R1", "revenue", "How do comparable products make money and at what prices?", ["H-V1"],
-                 ["official_vendor", "app_store"],
-                 [("web_search", "%s pricing premium plan" % cat)] + [("web_search", "%s pricing" % c) for c in comp],
-                 fallback=[("web_search", "%s in-app purchase" % cat)],
+                 ["official_vendor", "app_store", "company_data"],
+                 [("web_search", "%s pricing premium plan" % cat)] + [("web_search", "%s pricing" % c) for c in comp]
+                 + [("web_search", "site:crunchbase.com %s" % cat)],
+                 fallback=[("web_search", "%s in-app purchase" % cat),
+                           ("web_search", "site:crunchbase.com %s funding" % (comp[0] if comp else cat))],
                  extract="business models and stated prices of comparable products, with the product name",
-                 vendor_ok=True, keywords=_kw("price pricing plan premium free subscription"), must=MONEY),
+                 vendor_ok=True, keywords=_kw("price pricing plan premium free subscription funding"), must=MONEY),
+        Question("Q-O1", "revenue", "What do comparable companies spend on key roles (engineering, sales) and what "
+                 "funding have similar startups raised?", ["H-V2", "H-F1"],
+                 ["company_data", "news_editorial", "blog_other"],
+                 [("web_search", "site:glassdoor.com %s software engineer salary" % cat),
+                  ("web_search", "site:crunchbase.com %s startup funding" % cat),
+                  ("news_search", "%s startup raises funding" % cat)],
+                 fallback=[("web_search", "site:glassdoor.com startup engineer salary"),
+                           ("web_search", "%s seed series A funding" % cat)],
+                 extract="salary ranges for key roles and disclosed funding amounts for comparable startups",
+                 off_category_ok=True, keywords=_kw("salary funding raised glassdoor crunchbase seed series"),
+                 must=r"\$|\bsalary|\bfunding|\braised\b|\bseed\b|\bseries\b"),
         Question("Q-M1", "market", "How many %s are there%s, or how many %s and members, as a basis for a bottom-up "
                  "market estimate?" % (_plural(cust.split()[-1]) if cust else "customers", where, _plural(venue)),
                  ["H-V2"], ["government_academic", "news_editorial", "official_vendor", "blog_other"],
@@ -136,6 +150,45 @@ def catalog(brief, competitors: Sequence[str] = ()) -> List[Question]:
                           extract="concrete risks and the controls used for them; legal requirements only if stated",
                           off_category_ok=True, keywords=_kw("safety privacy block report location data moderation"),
                           must=SAFETY))
+    # Archetype-specific splits (Ach: different businesses need different research).
+    arch = getattr(brief, "archetype", "") or archetypes.classify(
+        " ".join([brief.founder_statement, brief.product, brief.business_model]),
+        payer=brief.payer, business_model=brief.business_model)
+    if arch == "marketplace":
+        Q.append(Question("Q-MK1", "revenue", "What take rate / commission do comparable marketplaces charge each side?",
+                          ["H-V1"], ["official_vendor", "news_editorial", "company_data"],
+                          [("web_search", "%s marketplace take rate commission" % cat),
+                           ("web_search", "site:crunchbase.com %s marketplace" % catn)],
+                          fallback=[("web_search", "two sided marketplace unit economics take rate")],
+                          extract="stated take rates or commissions, naming the marketplace",
+                          vendor_ok=True, keywords=_kw("take rate commission marketplace fee gmv"), must=MONEY))
+    elif arch == "hardware":
+        Q.append(Question("Q-HW1", "feasibility", "What do comparable hardware products cost to manufacture per unit, "
+                          "and what capital is typically raised before launch?", ["H-F1", "H-V2"],
+                          ["company_data", "news_editorial", "blog_other"],
+                          [("web_search", "%s bill of materials cost per unit" % cat),
+                           ("web_search", "site:crunchbase.com %s hardware funding" % catn)],
+                          fallback=[("web_search", "%s manufacturing cost prototype" % cat)],
+                          extract="unit COGS or BOM figures and disclosed hardware funding rounds",
+                          off_category_ok=True, keywords=_kw("bom manufacturing cost unit funding hardware"),
+                          must=r"\$|\bcost\b|\bbom\b|\bunit\b|\bfunding\b"))
+    elif arch == "services":
+        Q.append(Question("Q-SV1", "revenue", "What do comparable services businesses charge (hourly or per engagement) "
+                          "and what do key roles earn?", ["H-V1"],
+                          ["company_data", "blog_other", "news_editorial"],
+                          [("web_search", "%s consulting hourly rate" % cat),
+                           ("web_search", "site:glassdoor.com %s consultant salary" % cat)],
+                          fallback=[("web_search", "%s agency pricing" % cat)],
+                          extract="listed rates or salaries for comparable service roles",
+                          keywords=_kw("hourly rate retainer salary consulting agency"), must=MONEY))
+    # Always attach Glassdoor/Crunchbase seeds to the org-cost question via finance_queries for the archetype.
+    for q in Q:
+        if q.id == "Q-O1":
+            extra = archetypes.finance_queries(cat, arch)
+            # Avoid duplicating seeds already present.
+            have = {(t, text) for t, text in q.queries}
+            q.queries = list(q.queries) + [pair for pair in extra if pair not in have][:4]
+            break
     return Q
 
 
