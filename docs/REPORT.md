@@ -1,8 +1,8 @@
 # AI Startup Co-Founder: Project Report
 
 *AI Agents for Engineers, Fall 2026, project #39. Team Agents of Chaos: Owen Liston, Jacob Barry,
-Srivathsan Badrinarayanan, Jimmy Wang. 30 Nov 2026. A PDF copy is in
-[presentation/](../presentation/Project_Report_AI_Startup_CoFounder.pdf).*
+Srivathsan Badrinarayanan, Jimmy Wang. A Word copy is in
+[presentation/](../presentation/Project_Report_AI_Startup_CoFounder.docx).*
 
 ## Summary
 
@@ -298,4 +298,4 @@ The command line is `python -m startup_cofounder "your idea"`; `pytest -q` runs 
 | `eval/` | Validator benchmark, demo cases on existing businesses, gold labels |
 | `outputs/` | Example run of the climbing idea: memo, evidence appendix and full JSON |
 | `docs/` | DESIGN, CONFIGURATION, EVALUATION, this report |
-| `presentation/` | Slides, demo video and this report as PDF |
+| `presentation/` | Slides, demo video and this report as a Word document |

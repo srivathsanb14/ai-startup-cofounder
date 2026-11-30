@@ -35,7 +35,7 @@ thresholds, 22 minutes on an 8 GB laptop. Two evidence levels were still oversta
 on the same code was 4x faster but scored 12/27 against 20/27 and accepted two unsupported claims.
 Details and caveats: [docs/EVALUATION.md](docs/EVALUATION.md).
 
-The project report is in [docs/REPORT.md](docs/REPORT.md) (PDF in [presentation/](presentation/), with the slides
+The project report is in [docs/REPORT.md](docs/REPORT.md) (Word copy in [presentation/](presentation/), with the slides
 and a 60-second demo recording). An example run of the climbing idea is in [outputs/](outputs/).
 
 ## Quick start
@@ -74,7 +74,7 @@ Web search works without keys (DuckDuckGo); `BRAVE_API_KEY` or `SEARXNG_URL` mak
 | `scripts/` | Ollama setup, model benchmark, context measurement, one-click run scripts |
 | `docs/` | [REPORT](docs/REPORT.md), [DESIGN](docs/DESIGN.md), [CONFIGURATION](docs/CONFIGURATION.md), [EVALUATION](docs/EVALUATION.md) |
 | `outputs/` | Example run of the climbing idea (memo, appendix, JSON); new runs are git-ignored |
-| `presentation/` | Final slides, demo video, project report (PDF) |
+| `presentation/` | Final slides, demo video, project report (Word) |
 
 ## Course deliverables
 
