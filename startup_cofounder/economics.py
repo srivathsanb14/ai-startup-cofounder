@@ -20,13 +20,15 @@ from __future__ import annotations
 
 import re
 import statistics
-from typing import Dict, List, Optional, Sequence
+from typing import List, Optional, Sequence
 
 from . import archetypes
 
 PRICE_RX = re.compile(r"(?:US)?\$\s?(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:/|per|a|an)?\s*(month|mo|year|yr|annual|week|"
                       r"session|visit|class|day)?", re.I)
 FREE_RX = re.compile(r"\b(free|no cost|\$0)\b", re.I)
+ONE_TIME_RX = re.compile(r"^\W{0,3}(?:\w+\W+){0,2}?(once|one[- ]time|one[- ]off|lifetime|forever|to (?:buy|download|unlock)|"
+                         r"per download|upfront|paid app)\b", re.I)
 
 SCENARIOS = {
     "solo_bootstrapped": {
@@ -48,6 +50,7 @@ SCENARIOS = {
         "why": "two salaries with overhead (~$10k/month each), tools, hosting and paid acquisition tests",
     },
 }
+LOCAL_BREAKEVEN_WARN = 5000  # active users; above this a single-city launch needs an explicit market count
 MILESTONE_MONTHS = 6  # months of operation after the MVP to reach the next validation milestone
 
 
@@ -56,11 +59,15 @@ def _num(s: str) -> float:
 
 
 def prices_in(text: str) -> List[float]:
-    """Monthly-equivalent prices in a text ($10/month, $99/year -> 8.25). Per-session prices are skipped."""
+    """Monthly-equivalent prices in a text ($10/month, $99/year -> 8.25). Per-session and one-time prices
+    ("$2.99 once", "$4.99 lifetime") are skipped: they are not a subscription price."""
     out = []
-    for m in PRICE_RX.finditer(text or ""):
+    text = text or ""
+    for m in PRICE_RX.finditer(text):
         v, unit = _num(m.group(1)), (m.group(2) or "").lower()
         if v <= 0 or v > 5000:
+            continue
+        if not unit and ONE_TIME_RX.search(text[m.end():m.end() + 30]):
             continue
         if unit in ("year", "yr", "annual"):
             out.append(round(v / 12, 2))
@@ -169,6 +176,10 @@ def build(brief, wtp_findings: Sequence[dict] = (), comp_prices: Sequence[dict] 
     if not market:
         checks.append("The number of reachable customers in the launch area is unknown, so it is not known whether the "
                       "break-even volume is achievable.")
+        need = scen[base_key]["breakeven_active"]
+        if need and getattr(brief, "geography", "") and need > LOCAL_BREAKEVEN_WARN:
+            checks.append("Break-even needs about %s active users in %s, which is large for a single launch area; "
+                          "count the reachable customers there before building." % ("{:,}".format(need), brief.geography))
     elif market.get("share_needed") and market["share_needed"] > 0.2:
         checks.append("Break-even needs %.0f%% of the counted local market as active users: unrealistic without "
                       "expanding beyond it." % (100 * market["share_needed"]))

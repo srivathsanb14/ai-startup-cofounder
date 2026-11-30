@@ -1,421 +1,251 @@
-"""Render an Assessment as a markdown report. Numbers come from code, prose from the LLM."""
+"""report-v4: the decision model built from the question-driven agents.
+
+Inputs (from a live run, `d["v4"]`): the idea brief, validated question findings, economics and synthesis.
+For saved runs with no question data the same agents are re-run over the SAVED evidence only: no web access and,
+by default, no model calls. In that mode each question gets the most relevant verbatim passages from the saved
+sources ("evidence located; not analysed by a model"); passing `extract_fn` (e.g. the local Ollama model) lets the
+analyst interpret the same saved evidence.
+
+The competitor table is re-checked on the saved evidence (identity, relation, price), and every saved claim is
+re-screened and re-validated (source type, independence) before the publication gate may use it.
+"""
 from __future__ import annotations
 
-from typing import List
+import re
+from datetime import date
+from typing import Callable, Dict, List, Optional
 
-from .pipeline import Assessment
+from . import claims as claimlib
+from . import economics, identity, synthesis, validators
+from .analyst import Analyst, packet
+from .brief import IdeaBrief, build_brief
+from .claims import is_question
+from .evidence import ledger_from_sources
+from .passages import rank
+from .questions import catalog
+from .relevance import RelevanceBook, ResearchFrame, terms
+from .text import domain, short
 
-VERDICTS = {
-    "go": "GO: evidence and economics support moving to a pilot",
-    "validate_first": "VALIDATE FIRST: promising, but key assumptions are untested",
-    "pivot": "PIVOT: the current framing looks weak, consider the white space below",
-    "no_go": "NO-GO: evidence and economics do not support this",
-    "incomplete": "INCOMPLETE: research did not finish, so no go/no-go conclusion is drawn",
-}
-STATUS_LABEL = {"supported": "SUPPORTED", "partially_supported": "PARTIAL", "unsupported": "UNSUPPORTED",
-                "contradicted": "CONTRADICTED", "explicit_assumption": "ASSUMPTION"}
-GRADE_MEANING = {"A": "strong, relevant sourcing", "B": "good sourcing with gaps",
-                 "C": "thin or partly unresolved research, treat numbers as rough",
-                 "D": "unreliable: major research problems unresolved"}
-
-
-def money(x) -> str:
-    try:
-        x = float(x)
-    except (TypeError, ValueError):
-        return "n/a"
-    sign = "-" if x < 0 else ""
-    x = abs(x)
-    for unit, div in (("B", 1e9), ("M", 1e6), ("K", 1e3)):
-        if x >= div:
-            return "%s$%.1f%s" % (sign, x / div, unit)
-    return "%s$%.0f" % (sign, x)
+SCHEMA = "report-v4"
+PEOPLE_RX = re.compile(r"\b(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?\s?(?:k|thousand|million)?|\d{2,})(?:\s+[a-z-]+){0,3}?\s+"
+                       r"(members|climbers|users|people|players|runners|customers|residents|students|"
+                       r"participants|subscribers|businesses|shops|owners|households)\b", re.I)
+FORUM_HOSTS = ("reddit.com", "facebook.com", "meetup.com", "mountainproject.com", "discord", "forum", "groups.")
+FREE_RX = re.compile(r"^free\b|\bfree (basic|to use|tier|plan)|\bare all free|\bis free", re.I)
+ORDER = {"direct": 0, "substitute": 1, "adjacent": 2}
 
 
-def _s(value) -> str:
-    return str(value).strip() if value not in (None, "") else "n/a"
-
-
-def _list(items) -> List[str]:
-    return [str(i) for i in items] if isinstance(items, list) else []
-
-
-def _cell(text) -> str:
-    return _s(text).replace("|", "/").replace("\n", " ")
-
-
-def _pos(v) -> bool:
-    try:
-        return float(v) > 0
-    except (TypeError, ValueError):
-        return False
-
-
-def _feas(to: dict, a) -> str:
-    if to.get("feasibility_score") in (None, ""):
-        return "n/a"
-    if a.scorecard and not _list(to.get("key_components")):
-        return "not rated (no components identified)"
-    return "%s/5" % to.get("feasibility_score")
-
-
-def _cites(ids) -> str:
-    return " " + " ".join("[%s]" % i for i in ids) if ids else ""
-
-
-def _findings(a: Assessment, role: str) -> List[str]:
-    claims = [c for c in a.claims if c.get("section") == role]
-    if claims:
-        out = ["", "*Claims and support (status from code checks plus a fallible model check):*"]
-        for c in claims:
-            tag = STATUS_LABEL.get(c.get("status"), c.get("status", "?"))
-            where = "" if c.get("field", "").startswith("findings") else " *(field %s)*" % c.get("field")
-            line = "- **%s** %s%s%s" % (tag, c.get("text", ""), where, _cites(c.get("source_ids")))
-            if c.get("explanation"):
-                line += " — %s" % c["explanation"]
-            if c.get("passage") and c.get("status") in ("supported", "partially_supported"):
-                line += "\n  > \"%s\"" % c["passage"][:240].replace("\n", " ")
-            out.append(line)
-        return out
-    res = a.results.get(role)
-    out = []
-    for f in (res.findings if res else []):
-        tag = "FACT" if f.kind == "fact" else "ESTIMATE"
-        if f.downgraded:
-            tag += ", unverified: " + (f.note or "no citation")
-        out.append("- **%s** %s%s" % (tag, f.claim, _cites(f.source_ids)))
-    return out
-
-
-def _scorecard(a: Assessment) -> List[str]:
-    card = a.scorecard or {}
-    if not card:
-        return _evidence_quality_legacy(a)
-    ex, q = card["execution"], card["research_quality"]
-    out = ["**Research quality grade: %s** (%s)\n" % (a.grade, GRADE_MEANING.get(a.grade, ""))]
-    out += ["- " + r for r in a.grade_reasons]
-    out.append("\n| Dimension | Result |\n|---|---|")
-    out.append("| Execution | %s%s |" % (ex["status"].upper(), (" — not completed: " + ", ".join(
-        ex["sections_not_completed"] + ex["budget_exhausted_phases"])) if ex["status"] != "complete" else ""))
-    sr = q["source_relevance"]
-    out.append("| Cited sources relevant to the product category | %d of %d |" % (sr["relevant"], sr["cited"]))
-    cl = q["claims"]
-    out.append("| Claims supported / partial / unsupported / contradicted / assumptions | %d / %d / %d / %d / %d (of %d; "
-               "%d model-checked) |" % (cl["supported"], cl["partially_supported"], cl["unsupported"],
-                                        cl["contradicted"], cl["assumptions"], cl["total"], cl["model_checked"]))
-    ci = q["competitor_identity"]
-    out.append("| Competitors with identity evidence / unresolved / rejected as unrelated | %d / %d / %d |" % (
-        ci["verified"], ci["unresolved"], ci["rejected_irrelevant"]))
-    out.append("| Duplicate passages excluded from prompts | %d |" % q["duplicate_passages_excluded"])
-    out.append("| Section completeness | %s |" % ", ".join("%s: %s" % kv for kv in q["section_completeness"].items()))
-    u = q["unresolved_issues"]
-    out.append("| Unresolved issues (high / medium / low) | %d / %d / %d |" % (u["high"], u["medium"], u["low"]))
-    out.append("| Financial projection | %s |" % q["financial_mode"].replace("_", " "))
-    return out
-
-
-def _evidence_quality_legacy(a: Assessment) -> List[str]:
-    findings = [f for r in a.results.values() for f in r.findings]
-    facts = sum(f.kind == "fact" for f in findings)
-    total = len(findings)
-    pct = (100.0 * facts / total) if total else 0.0
-    reasons = {}
-    for f in findings:
-        if f.downgraded:
-            reasons[f.note] = reasons.get(f.note, 0) + 1
-    out = ["**Evidence grade: %s** (%s)\n" % (a.grade, GRADE_MEANING.get(a.grade, ""))]
-    out += ["- " + r for r in a.grade_reasons]
-    out.append("- %d findings: **%d sourced facts** (%.0f%%), %d estimates" % (total, facts, pct, total - facts))
-    for note, n in sorted(reasons.items(), key=lambda kv: -kv[1]):
-        n_text = "claim" if n == 1 else "claims"
-        out.append("- %d %s labelled fact were downgraded to estimates: %s" % (n, n_text, note))
-    return out
-
-
-def report_data(a: Assessment) -> dict:
-    """The canonical validated report model for an assessment (shared by Markdown, UI and JSON)."""
-    from . import report_model
-    return a.to_dict()["report"]
-
-
-def render_markdown(a: Assessment) -> str:
-    """Main report: the founder decision memo (report-v4 for the question design, report-v3 otherwise)."""
-    from .render import render
-    d = a.to_dict()
-    return render(d["report"], d)[0]
-
-
-def render_appendix(a: Assessment) -> str:
-    """Evidence and methodology appendix (matching the memo's schema)."""
-    from .render import render
-    d = a.to_dict()
-    return render(d["report"], d)[1]
-
-
-def render_legacy_markdown(a: Assessment) -> str:
-    """The pre-v3 single long report, kept for comparison only."""
-    syn, r, p, ue = a.synthesis, a.results, a.projection, a.unit_economics
-    L: List[str] = []
-    add = L.append
-    add("# Startup Assessment: %s" % a.plan.get("idea_summary", a.idea))
-    add("*Generated %s by AI Startup Co-Founder. Preliminary desk research: it does not replace talking to customers.*\n" % a.created)
-    if a.status != "complete":
-        add("> **PARTIAL RESULT.** Research did not complete within its budget. Sections marked incomplete were not "
-            "researched; no conclusion is drawn from missing evidence.\n")
-    for w in a.warnings:
-        add("> **Warning:** %s" % w)
-    if a.warnings:
-        add("")
-
-    tech = r.get("technical")
-    to = tech.output if tech else {}
-    add("## At a glance")
-    add("| Verdict | Research quality | Feasibility | LTV / CAC | Operating break-even | Peak funding need | Year-5 revenue |")
-    add("|---|---|---|---|---|---|---|")
-    add("| %s | %s | %s | %s | %s | %s | %s |\n" % (
-        a.verdict.replace("_", " ").upper(), a.grade, _feas(to, a),
-        "%.1f" % ue["ltv_cac"] if ue.get("ltv_cac") is not None else "n/a",
-        "year %d" % p.breakeven_year if p.breakeven_year else "beyond year 5",
-        money(p.peak_funding_need), money(p.table.iloc[-1]["revenue"])))
-    if a.fin_mode != "evidence_backed":
-        add("*Financial figures are an ILLUSTRATIVE scenario, not an evidence-backed forecast (see Financial inputs).*\n")
-
-    add("## Verdict")
-    add("**%s**\n" % VERDICTS.get(a.verdict, "No verdict produced"))
-    if a.verdict_note:
-        add("> %s\n" % a.verdict_note)
-    add(_s(syn.get("verdict_rationale")) + "\n")
-    add("## Executive summary")
-    add(_s(syn.get("executive_summary")) + "\n")
-
-    scope = syn.get("scope") or {}
-    add("## Idea scope")
-    add("- **Target customer:** %s" % _s(scope.get("target_customer")))
-    add("- **MVP features:** %s" % ("; ".join(_list(scope.get("mvp_features"))) or "n/a"))
-    add("- **Out of scope for now:** %s" % ("; ".join(_list(scope.get("out_of_scope"))) or "n/a"))
-    add("- **Success looks like:** %s\n" % _s(scope.get("success_definition")))
-
-    cust = r.get("customer")
-    add("## Potential customers")
-    add(_s(cust.output.get("summary") if cust else None) + "\n")
-    for seg in (cust.output.get("segments", []) if cust else [])[:4]:
-        if isinstance(seg, dict):
-            add("- **%s**: %s. Pain points: %s. Willingness to pay: %s. Size: %s." % (
-                _s(seg.get("name")), _s(seg.get("description")).rstrip("."),
-                "; ".join(_list(seg.get("pain_points"))) or "n/a",
-                _s(seg.get("willingness_to_pay")), _s(seg.get("size_estimate"))))
-    L += _findings(a, "customer")
-    add("")
-
-    comp = r.get("competitor")
-    add("## Competitive landscape (top 3)")
-    add(_s(comp.output.get("summary") if comp else None) + "\n")
-    allc = [c for c in (comp.output.get("competitors", []) if comp else []) if isinstance(c, dict)]
-    comps = [c for c in allc if c.get("verified")][:3] if a.scorecard else allc[:3]
-    if comps:
-        add("| Competitor | Relation | Official domain | What they do | Pricing | Strengths | Weaknesses | Identity evidence |")
-        add("|---|---|---|---|---|---|---|---|")
-        for c in comps:
-            name = _cell(c.get("name"))
-            if c.get("url"):
-                name = "[%s](%s)" % (name, c["url"])
-            seen = ("confirmed" + _cites(c.get("identity_source_ids"))) if c.get("verified") else "NOT confirmed"
-            add("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
-                name, _cell(c.get("relation", "?")), _cell(c.get("official_domain") or "unknown"),
-                _cell(c.get("description")), _cell(c.get("pricing")),
-                _cell("; ".join(_list(c.get("strengths"))) or None), _cell("; ".join(_list(c.get("weaknesses"))) or None),
-                seen))
-    else:
-        add("*No competitor could be confirmed with evidence that it serves this product category.*")
-    unresolved = [c for c in allc if not c.get("verified")] if a.scorecard else []
-    if unresolved:
-        add("\n**Unresolved identity** (not counted): " + "; ".join(
-            "%s (%s)" % (c.get("name"), c.get("identity_note") or "insufficient evidence") for c in unresolved))
-    rejected = comp.output.get("rejected", []) if comp else []
-    if rejected:
-        add("\n**Rejected as unrelated** (same name, different business): " + "; ".join(
-            "%s%s" % (c.get("name"), " — " + str(c.get("description"))[:90] if c.get("description") else "")
-            for c in rejected))
-    add("\n**White space:** %s\n" % _s(comp.output.get("white_space") if comp else None))
-    L += _findings(a, "competitor")
-    add("")
-
-    mkt = r.get("market")
-    add("## Market")
-    add(_s(mkt.output.get("summary") if mkt else None) + "\n")
-    tss = (mkt.output.get("tam_sam_som") if mkt else None) or {}
-    add("| TAM | SAM | SOM |\n|---|---|---|")
-    add("| %s | %s | %s |" % tuple(money(tss.get(k)) if _pos(tss.get(k)) else "unknown"
-                                  for k in ("tam_usd", "sam_usd", "som_usd")))
-    add("\n*Method:* %s\n" % _s(tss.get("method")))
-    for key, title in (("trends", "Trends"), ("headwinds", "Headwinds")):
-        items = _list(mkt.output.get(key)) if mkt else []
-        if items:
-            add("**%s:** %s\n" % (title, "; ".join(items)))
-    L += _findings(a, "market")
-    add("")
-
-    add("## Technical feasibility")
-    add(_s(to.get("summary")) + "\n")
-    add("- **Feasibility:** %s" % _feas(to, a))
-    add("- **Key components:** %s" % ("; ".join(_list(to.get("key_components"))) or "n/a"))
-    add("- **Build vs buy:** %s" % _s(to.get("build_vs_buy")))
-    if _list(to.get("key_components")):
-        add("- **MVP:** ~%s months with ~%s people" % (_s(to.get("mvp_time_months")), _s(to.get("mvp_team_size"))))
-    else:
-        add("- **MVP:** not estimated (no components identified)")
-    add("- **Main risks:** %s\n" % ("; ".join(_list(to.get("main_risks"))) or "n/a"))
-    L += _findings(a, "technical")
-    add("")
-
-    for role in a.extra_roles:
-        res = r.get(role)
-        if not res:
+def _cite(ids, text: str, src: Dict[str, dict], ledger, book, k: int = 2) -> List[dict]:
+    """At most k readable citations, most relevant first, one per page."""
+    cands = []
+    for i in dict.fromkeys(ids or []):
+        s = src.get(i)
+        if not s:
             continue
-        add("## Additional research: %s" % role.replace("_", " ").title())
-        add(_s(res.output.get("summary")) + "\n")
-        for key, title in (("key_points", "Key points"), ("implications_for_founder", "What it means for you")):
-            items = _list(res.output.get(key))
-            if items:
-                add("**%s:** %s\n" % (title, "; ".join(items)))
-        L += _findings(a, role)
-        add("")
+        rel = (s.get("relevance") or {}).get("score")
+        if rel is None:
+            got = ledger.get(i)
+            rel = book.of(got).score if got else 0
+        overlap = len(terms(text) & terms(s.get("title", "") + " " + s.get("snippet", ""))) if text else 0
+        cands.append((overlap, rel, i, s))
+    cands.sort(key=lambda c: (-c[0], -c[1]))
+    out, seen = [], set()
+    for _, _, i, s in cands:
+        url = s.get("url", "").split("#p")[0]
+        if url not in seen:
+            seen.add(url)
+            out.append({"id": i, "url": url, "label": domain(url) or i})
+        if len(out) >= k:
+            break
+    return out
 
-    add("## Organizational structure")
-    add("| Role | Headcount | Hired in year | Salary each |\n|---|---|---|---|")
-    for m in sorted(p.assumptions["team"], key=lambda m: m["start_year"]):
-        add("| %s | %d | %d | %s |" % (_cell(m["role"]), m["count"], m["start_year"], money(m["annual_salary"])))
-    add("")
 
-    add("## Financial projection (%s, 5 years, base case)" % (
-        "evidence-backed estimates" if a.fin_mode == "evidence_backed" else "ILLUSTRATIVE scenario, not a forecast"))
-    fin = r.get("financial")
-    if a.fin_inputs:
-        add("### Financial inputs and their support\n")
-        add("| Input | Value | Unit | Basis | Status | Price evidence type | Sources | Why / uncertainty |")
-        add("|---|---|---|---|---|---|---|---|")
-        for i in a.fin_inputs:
-            add("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
-                i["name"], "{:,.3g}".format(i["value"]), _cell(i["unit"]), i["basis"], i["status"].replace("_", " "),
-                (i.get("price_category") or "-").replace("_", " "), " ".join(i.get("source_ids") or []) or "-",
-                _cell(" ".join(filter(None, [i.get("reason"), i.get("uncertainty")])) or "-")))
-        add("")
-    add(_s(fin.output.get("rationale") if fin else None) + "\n")
-    add("**Startup costs:** " + ", ".join("%s %s" % (c["item"], money(c["amount"])) for c in p.assumptions["startup_costs"])
-        + " = **%s total**\n" % money(p.startup_total))
-    a_ = p.assumptions
-    add("**Key assumptions:** price %s/customer/month, %s new customers in year 1 growing %.0f%%/yr, "
-        "%.0f%% annual churn, CAC %s, COGS %.0f%% of revenue.\n" % (
-            money(a_["arpu_monthly"]), "{:,.0f}".format(a_["year1_new_customers"]), a_["growth_rate"] * 100,
-            a_["annual_churn"] * 100, money(a_["cac"]), a_["cogs_pct"] * 100))
-    add("| Year | Customers | Revenue | Costs | Operating profit | Cumulative cash |\n|---|---|---|---|---|---|")
-    for _, row in p.table.iterrows():
-        costs = row["cogs"] + row["marketing"] + row["payroll"] + row["other_opex"]
-        add("| %d | %s | %s | %s | %s | %s |" % (
-            row["year"], "{:,.0f}".format(row["customers_end"]), money(row["revenue"]), money(costs),
-            money(row["operating_profit"]), money(row["cumulative_cash"])))
-    add("")
-    add("- **Operating break-even:** %s" % ("year %d" % p.breakeven_year if p.breakeven_year else "not within 5 years"))
-    add("- **Cash payback:** %s" % ("year %d" % p.payback_year if p.payback_year else "not within 5 years"))
-    add("- **Peak funding need:** %s\n" % money(p.peak_funding_need))
+def _price(raw) -> str:
+    price = re.sub(r"^(yes|no)[.,]\s*", "", str(raw or ""), flags=re.I).strip()
+    if not re.search(r"\d|free", price, re.I) or is_question(price):
+        return "not stated in sources"
+    if not re.search(r"\d", price) and re.search(r"free", price, re.I):
+        return "free basic use" + ("; paid plan (price not stated)" if re.search(
+            r"pro|premium|paid|plan|subscription", price, re.I) else "")
+    return short(price, 90)
 
-    add("### Unit economics")
-    add("- **Gross profit per customer:** %s/month (dollars); **gross margin** %.0f%% of revenue; expected lifetime "
-        "%.0f months" % (money(ue.get("gross_margin_monthly")), 100 * (1 - p.assumptions["cogs_pct"]),
-                         ue.get("lifetime_months", 0)))
-    add("- **Lifetime value (LTV):** %s vs **CAC** %s, LTV/CAC = %s" % (
-        money(ue.get("ltv")), money(ue.get("cac")),
-        "%.1f" % ue["ltv_cac"] if ue.get("ltv_cac") is not None else "n/a"))
-    pb = ue.get("cac_payback_months")
-    add("- **CAC payback:** %s\n" % ("%.1f months" % pb if pb is not None else "never (no gross margin)"))
 
-    if a.scenarios:
-        add("### Scenarios")
-        add("| Scenario | Year-5 customers | Year-5 revenue | Year-5 operating profit | Break-even | Peak funding |\n|---|---|---|---|---|---|")
-        for name, sc in a.scenarios.items():
-            last = sc.table.iloc[-1]
-            add("| %s | %s | %s | %s | %s | %s |" % (
-                name.title(), "{:,.0f}".format(last["customers_end"]), money(last["revenue"]), money(last["operating_profit"]),
-                "year %d" % sc.breakeven_year if sc.breakeven_year else "none", money(sc.peak_funding_need)))
-        add("\n*Pessimistic = fewer customers, slower growth, higher churn and CAC, lower price. Optimistic is the reverse."
-            "%s*\n" % (" Wtp_anchored = base case with the price set to the highest willingness to pay found by "
-                       "customer research." if "wtp_anchored" in a.scenarios else ""))
+def competitor_rows(d: dict, ledger, book, frame) -> List[dict]:
+    """Counted competitors (direct, substitute, adjacent), re-classified on the saved evidence, plus a row for
+    forums and groups when the evidence shows people asking for this there."""
+    out = (d.get("agents", {}).get("competitor") or {}).get("output") or {}
+    src = {s["id"]: s for s in d.get("sources", [])}
+    all_ids = [s.id for s in ledger.all()]
+    rows = []
+    for c in out.get("competitors") or []:
+        if not isinstance(c, dict) or not c.get("name"):
+            continue
+        c2 = identity.classify(dict(c), c["name"], ledger, book, all_ids)
+        pricing = str(c.get("pricing") or "")
+        ids = list(c2.get("identity_source_ids") or [])
+        own = [i for i in ids if c2.get("official_domain") and
+               domain(src.get(i, {}).get("url", "")) == c2.get("official_domain")]
+        rows.append({"name": c["name"], "relation": c2.get("relation"), "verified": c2.get("verified") is True,
+                     "official_domain": c2.get("official_domain") or "", "price_short": _price(pricing),
+                     "free": bool(FREE_RX.search("%s %s" % (_price(pricing), pricing))),
+                     "monthly": economics.prices_in(pricing), "non_app": False,
+                     "cites": _cite(own or ids, c["name"] + " " + str(c2.get("description", "")), src, ledger, book)})
+    forum_ids = [s["id"] for s in d.get("sources", []) if any(h in s.get("url", "") for h in FORUM_HOSTS)
+                 and (s.get("relevance") or {}).get("label") in ("relevant", "weak")
+                 and frame.need & terms(s.get("title", "") + " " + s.get("snippet", ""))]
+    if forum_ids:
+        rows.append({"name": "Online forums and community groups", "relation": "substitute", "verified": True,
+                     "official_domain": "", "price_short": "free", "free": True, "monthly": [], "non_app": True,
+                     "cites": _cite(forum_ids, "", src, ledger, book)})
+    for r in rows:
+        r["source"] = (r["cites"] or [{}])[0].get("id", "")
+    counted = [r for r in rows if r["verified"] and r["relation"] in identity.COUNTED]
+    return sorted(counted, key=lambda r: ORDER.get(r["relation"], 3))
 
-    if a.sensitivity:
-        add("### What matters most (sensitivity)")
-        add("Change in year-5 operating profit if one assumption is 20% lower or higher:\n")
-        add("| Assumption | 20% lower | 20% higher |\n|---|---|---|")
-        for row in a.sensitivity:
-            add("| %s | %s | %s |" % (row["assumption"], money(row["low"]), money(row["high"])))
-        add("")
 
-    if a.flags:
-        add("### Sanity checks")
-        for flag in a.flags:
-            add("- %s" % flag)
-        add("")
-    L += _findings(a, "financial")
-    add("")
+def checked_claims(d: dict, rows: List[dict], frame) -> List[dict]:
+    """Saved claim records, re-screened with current rules and re-validated (downgrade only)."""
+    src = {s["id"]: s for s in d.get("sources", [])}
+    vendors = validators.vendor_domains(rows)
+    out = []
+    for c in d.get("claims", []):
+        c2 = claimlib.rescreen(c, frame)
+        res = validators.assess_claim(c2, src, vendors)
+        c2["validation"], c2["status"] = res, res["status_after"]
+        out.append(c2)
+    return out
 
-    add("## Risks")
-    for risk in syn.get("risks", []) if isinstance(syn.get("risks"), list) else []:
-        if isinstance(risk, dict):
-            add("- **[%s]** %s. *Mitigation:* %s" % (_s(risk.get("severity")).upper(), _s(risk.get("risk")).rstrip("."),
-                                                     _s(risk.get("mitigation"))))
-    add("")
-    add("## Recommended validation steps")
-    steps = syn.get("validation_steps", []) if isinstance(syn.get("validation_steps"), list) else []
-    for i, s in enumerate(steps, 1):
-        if isinstance(s, dict):
-            add("%d. **Assumption:** %s\n   - Experiment: %s\n   - Success metric: %s\n   - Timeframe: %s" % (
-                i, _s(s.get("assumption")), _s(s.get("experiment")), _s(s.get("success_metric")), _s(s.get("timeframe"))))
-    add("")
-    add("## Future outlook")
-    add(_s(syn.get("future_outlook")) + "\n")
 
-    add("## Quality review")
-    if a.review_log:
-        add("Each retry targets specific issues; the same checks are re-run afterwards and the better answer is kept.\n")
-        for e in a.review_log:
-            if e["agent"] == "-":
-                add("- Round %d: %s" % (e["round"], e["issue"]))
-            elif "outcome" in e:
-                add("- Round %d, **%s** (%s): %s → **%s** (issue score %s → %s, kept %s answer%s%s)" % (
-                    e["round"], e["agent"], e["origin"], e["issue"][:220], e["outcome"].replace("_", " "),
-                    e.get("score_before"), e.get("score_after"), e.get("kept"),
-                    "; resolved " + ", ".join(e["resolved"]) if e.get("resolved") else "",
-                    "; still open " + ", ".join(e["unresolved"]) if e.get("unresolved") else ""))
-            else:
-                result = "improved" if e["improved"] else "redo failed, kept original"
-                add("- Round %d, **%s** (%s check): %s → %s" % (e["round"], e["agent"], e["origin"], e["issue"], result))
-    else:
-        add("Review loop disabled.")
-    unresolved = [i for i in a.issues if i.get("status") in ("unresolved", "open")]
-    if unresolved:
-        add("\n**Unresolved issues** (reported, not hidden):\n")
-        order = {"high": 0, "medium": 1, "low": 2}
-        for i in sorted(unresolved, key=lambda i: order.get(i["severity"], 3)):
-            add("- [%s] `%s` %s (attempts: %d)" % (i["severity"].upper(), i["id"], i["message"], i.get("attempts", 0)))
-    if a.publication_notes:
-        add("\n**Final review** (memo checked against computed numbers before publishing):\n")
-        for n in a.publication_notes:
-            add("- Removed or flagged: %s" % n)
-    add("")
-    add("## Evidence quality")
-    L += _scorecard(a)
-    add("\n## Sources")
-    cited = {i for c in a.claims for i in c.get("source_ids", [])}
-    for res in a.results.values():
-        for c in res.output.get("competitors", []) if isinstance(res.output, dict) else []:
-            cited |= set(c.get("identity_source_ids") or []) if isinstance(c, dict) else set()
-    shown = [s for s in a.sources if s["id"] in cited] if cited else a.sources
-    if cited:
-        add("*Sources cited by claims or identity checks (%d of %d collected; all are in the JSON file with relevance "
-            "scores).*\n" % (len(shown), len(a.sources)))
-    for s in shown:
-        rel = (s.get("relevance") or {}).get("label")
-        add("- **[%s]** [%s](%s)%s" % (s["id"], s["title"].replace("[", "(").replace("]", ")"), s["url"],
-                                      " *(%s)*" % rel if rel and rel != "relevant" else ""))
-    if not a.sources:
-        add("- none collected")
-    return "\n".join(L) + "\n"
+def prices_from_findings(questions: Dict[str, dict], comps: List[dict]) -> List[dict]:
+    """Competitor prices stated in validated Q-R1 findings (a vendor's own page is the right source for its price),
+    attributed to the competitor named in the finding. Marks competitors whose finding says they are free."""
+    out = []
+    for f in (questions.get("Q-R1") or {}).get("findings") or []:
+        if f.get("role") != "finding" or f.get("status") not in synthesis.USABLE:
+            continue
+        text = f.get("text", "")
+        for c in comps:
+            if c.get("relation") not in ("direct", "substitute"):
+                continue  # an adjacent product's price is not this product's price anchor
+            first = c["name"].split()[0] if c["name"].split() else ""
+            if not first or len(first) < 4 or not re.search(r"\b%s" % re.escape(first), text, re.I):
+                continue
+            if re.search(r"\bfree\b", text, re.I) and not economics.prices_in(text):
+                c["free"] = True
+                c["price_short"] = c["price_short"] if c["price_short"] not in ("", "not stated in sources") else \
+                    "free (%s)" % f["id"]
+            vals = economics.prices_in(text)
+            if vals:
+                out.append({"name": c["name"], "monthly": vals, "source": (f.get("source_ids") or [""])[0]})
+                if c["price_short"] in ("", "not stated in sources"):
+                    c["price_short"] = "$%s/month (%s)" % ("/".join("%g" % v for v in vals), f["id"])
+    return out
+
+
+def _to_num(tok: str) -> float:
+    t = tok.lower().replace(",", "").strip()
+    mult = 1000 if t.endswith(("k", "thousand")) else 1e6 if t.endswith("million") else 1
+    t = re.sub(r"\s?(k|thousand|million)$", "", t)
+    try:
+        return float(t) * mult
+    except ValueError:
+        return 0.0
+
+
+def market_count(questions: Dict[str, dict], brief) -> Optional[dict]:
+    """A local count of people/businesses from validated, local Q-M1 findings (None if there is none)."""
+    q = questions.get("Q-M1") or {}
+    for f in q.get("findings") or []:
+        if f.get("role") != "finding" or f.get("status") not in synthesis.USABLE:
+            continue
+        text = f.get("text", "") + " " + f.get("passage", "")
+        if brief.geography and not (terms(brief.geography) <= terms(text)):
+            continue
+        for m in PEOPLE_RX.finditer(text):
+            v = _to_num(m.group(1))
+            if v >= 50:
+                return {"value": v, "unit": m.group(2).lower(), "source_id": (f.get("source_ids") or [""])[0],
+                        "text": f.get("text", "")[:200], "finding": f["id"]}
+    return None
+
+
+def wtp_findings(questions: Dict[str, dict]) -> List[dict]:
+    q = questions.get("Q-W1") or {}
+    return [f for f in q.get("findings") or [] if f.get("role") == "finding" and f.get("status") in synthesis.USABLE
+            and economics.prices_in(f.get("text", ""))]
+
+
+def saved_questions(d: dict, brief, comps: List[dict], extract_fn: Optional[Callable] = None) -> Dict[str, dict]:
+    """Answer each research question from the saved sources only (no web)."""
+    frame = ResearchFrame.from_plan(d.get("plan", {}), d.get("idea", ""))
+    book = RelevanceBook(frame)
+    ledger = ledger_from_sources(d.get("sources", []))
+    vendors = validators.vendor_domains(comps)
+    products = [c["name"] for c in comps if not c.get("non_app")]
+    names = [c["name"] for c in comps if c.get("verified") and c.get("relation") in ("direct", "substitute")
+             and not c.get("non_app")]
+    analyst = Analyst(ledger, None, book, brief, None, lambda *a, **k: None, extract_fn)
+    out = {}
+    used: set = set()  # one passage answers one question; no repetition across sections
+    sources = ledger.all()
+    for q in catalog(brief, names):
+        query = " ".join([q.text, " ".join(q.keywords)] + [t for _, t in q.queries + q.disconfirm])
+        ids = [s.id for s in rank(query, sources, lambda s: s.text + " " + s.url, 30)]
+        pk = packet(q, ids, ledger, book, vendors)
+        res = {"id": q.id, "topic": q.topic, "question": q.text, "extract": q.extract, "hypotheses": q.hypotheses,
+               "queries": [{"query": "(saved evidence only; no new searches)", "origin": "saved"}],
+               "candidate_ids": ids, "packet": [s.id for s in pk], "attempt": 1, "repair_reason": ""}
+        if extract_fn is None:
+            from .analyst import extractive
+            res.update(extractive(q, pk, frozenset(frame.core | frame.need), used))
+        else:
+            res.update(analyst._ask(q, pk, None))
+        res.update(analyst.validate(q, res, vendors, products))
+        out[q.id] = res
+    return out
+
+
+def build(d: dict, regenerated: bool = False, illustrative: bool = False,
+          extract_fn: Optional[Callable] = None) -> dict:
+    v4 = d.get("v4") or {}
+    brief = IdeaBrief.from_dict(v4["brief"]) if v4.get("brief") else build_brief(d.get("idea", ""), {}, d.get("plan"))
+    frame = ResearchFrame.from_plan(d.get("plan", {}), d.get("idea", ""))
+    ledger = ledger_from_sources(d.get("sources", []))
+    comps = competitor_rows(d, ledger, RelevanceBook(frame), frame)
+    mode = "live" if v4.get("questions") else ("saved_model" if extract_fn else "saved_extractive")
+    questions = v4.get("questions") or saved_questions(d, brief, comps, extract_fn)
+    stated = prices_from_findings(questions, comps)
+    free = [c["name"] for c in comps if c["verified"] and c["relation"] in ("direct", "substitute") and c["free"]]
+    econ = v4.get("economics") or economics.build(
+        brief, wtp_findings(questions),
+        [c for c in comps if c["verified"] and c["relation"] in ("direct", "substitute") and c["monthly"]]
+        + stated,
+        market_count(questions, brief), free, illustrative or bool(v4.get("illustrative_projection")))
+    syn = synthesis.synthesize(brief, questions, comps, econ)
+    for h in brief.hypotheses:
+        h.evidence = syn["hypotheses"].get(h.id, {}).get("level", "none")
+    srcs = {s["id"]: s for s in d.get("sources", [])}
+    return {
+        "schema": SCHEMA, "generated": date.today().isoformat(), "regenerated_from_saved_data": regenerated,
+        "evidence_mode": mode, "title": "Startup assessment: %s" % (brief.product[:60] or "idea"),
+        "idea": brief.founder_statement, "brief": brief.to_dict(), "questions": questions,
+        "competition": {"rows": comps}, "economics": econ, "synthesis": syn,
+        "claims": checked_claims(d, comps, frame),
+        "source_run": {"created": d.get("created"), "workflow": d.get("workflow", ""),
+                       "models": (d.get("run_info") or {}).get("models", {})},
+        "status": {"execution": d.get("status", "complete")},
+        "sources": {k: {"url": v.get("url", ""), "title": v.get("title", "")} for k, v in srcs.items()},
+        "repairs": v4.get("repairs", []), "question_review": v4.get("question_review", {}),
+    }
+
+
+def trusted_view(model: dict) -> dict:
+    """What the publication gate may take numbers from: computed economics, the brief, experiments, competitor
+    prices, and only validated question findings."""
+    qs = {}
+    for k, q in model["questions"].items():
+        qs[k] = {"findings": [{"text": f.get("text"), "passage": f.get("passage")} for f in q.get("findings") or []
+                              if f.get("status") in synthesis.USABLE]}
+    return {"brief": model["brief"], "economics": model["economics"], "experiments": model["synthesis"]["experiments"],
+            "checks": model["synthesis"]["checks"], "competition": model["competition"]["rows"], "questions": qs,
+            "claims": [c for c in model.get("claims", []) if c.get("status") in synthesis.USABLE]}

@@ -1,7 +1,6 @@
 """Business-archetype splits: research and economics differ by how the idea makes money.
 
-Ach feedback (check-in): research and financial modelling should not treat every idea as the same
-subscription SaaS. Code classifies a coarse archetype from the founder's wording (never inventing a
+Research and financial modelling should not treat every idea as the same subscription SaaS. Code classifies a coarse archetype from the founder's wording (never inventing a
 model the founder did not imply) and question templates / financial heuristics branch on it.
 """
 from __future__ import annotations
@@ -50,7 +49,7 @@ LABELS = {
     "other": "Other / unspecified",
 }
 
-# External desk-research sources Ach suggested for private-company financials (free tiers / public pages).
+# External desk-research sources for private-company financials (free tiers / public pages).
 EXTERNAL_FINANCE_SOURCES = (
     {"name": "Crunchbase", "site": "crunchbase.com",
      "use": "funding rounds, headcount hints, categories for private startups"},

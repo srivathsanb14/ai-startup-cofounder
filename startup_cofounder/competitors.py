@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import Dict, Iterable, List, Sequence, Tuple
 
-from .quality import _clean_name, name_seen
+from .identity import _clean_name, name_seen
 
 GENERIC = {"google", "facebook", "meta", "amazon", "microsoft", "apple", "linkedin", "twitter", "reddit",
            "youtube", "wikipedia", "forbes", "crunchbase"}  # appear everywhere; rarely the competitor itself
@@ -64,15 +64,3 @@ def rank_candidates(raw: Iterable, corpus: str, skip: Iterable[str] = (), allow_
 def profile_queries(name: str, category: str) -> List[Tuple[str, str]]:
     return [("web_search", "%s pricing plans" % name), ("web_search", "%s reviews pros and cons" % name),
             ("news_search", name), ("wikipedia", name)]
-
-
-def merge_competitors(existing: Sequence[dict], new: Sequence[dict]) -> List[dict]:
-    """Union by cleaned name, keeping the first occurrence, confirmed competitors first."""
-    seen, merged = set(), []
-    for c in list(existing) + list(new):
-        key = _clean_name(c.get("name", ""))
-        if key and key not in seen:
-            seen.add(key)
-            merged.append(c)
-    merged.sort(key=lambda c: not c.get("verified", False))
-    return merged

@@ -89,10 +89,6 @@ class EvidenceLedger:
         """Lower-cased text of every collected source (used to verify named entities)."""
         return " ".join((s.text + " " + s.url).lower() for s in self.all())
 
-    def documents(self) -> List[str]:
-        """Lower-cased text of each source separately (to count in how many distinct sources a name appears)."""
-        return [(s.text + " " + s.url).lower() for s in self.all()]
-
     def valid_ids(self, ids: Iterable) -> List[str]:
         out: List[str] = []
         for raw in ids or []:
@@ -151,3 +147,14 @@ def normalize_findings(raw, ledger: EvidenceLedger) -> List[Finding]:
                     kind, downgraded, note = "estimate", True, problem
         findings.append(Finding(claim, kind, ids, downgraded, note))
     return findings
+
+
+def ledger_from_sources(sources: List[dict]) -> EvidenceLedger:
+    """Rebuild a ledger from saved sources with their exact ids (no renumbering)."""
+    ledger = EvidenceLedger()
+    for s in sources:
+        src = Source(s["id"], s.get("title", ""), s.get("url", ""), s.get("snippet", ""), s.get("tool", ""))
+        ledger._by_id[src.id] = src
+        if src.url and src.url not in ledger._by_url:
+            ledger._by_url[src.url] = src
+    return ledger

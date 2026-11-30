@@ -35,8 +35,6 @@ class Config:
     llm_attempts: int = 3
     competitor_profiles: int = 4
     max_workers: int = 4
-    critic_rounds: int = 1  # review-and-redo rounds; 0 disables the critic loop
-    max_extra_specialists: int = 2  # extra researchers the coordinator may add for idea-specific topics
     offline: bool = False
     resume: bool = True  # reuse stage checkpoints from an interrupted run of the same idea
     # Context management: the model server's real context window (Ollama defaults to 4096 unless
@@ -49,9 +47,6 @@ class Config:
     run_searches: int = 45
     run_fetches: int = 16
     claim_check: bool = True  # model-based claim verification (fallible; recorded separately)
-    # Agent design: "questions" (research-planning agent + question-scoped analysts + decision synthesis, report-v4)
-    # or "sections" (previous section agents, report-v3)
-    agent_design: str = "questions"
     question_repairs: int = 3  # per-question repair attempts per run (field-specific, measured)
     illustrative_projection: bool = False  # show a 5-year projection even when its inputs are not evidence-based
     cache_dir: Path = ROOT / ".cache"
@@ -79,8 +74,6 @@ class Config:
             llm_attempts=max(1, int(env.get("LLM_ATTEMPTS", cls.llm_attempts))),
             competitor_profiles=max(3, int(env.get("COMPETITOR_PROFILES", cls.competitor_profiles))),
             max_workers=int(env.get("MAX_WORKERS", cls.max_workers)),
-            critic_rounds=int(env.get("CRITIC_ROUNDS", cls.critic_rounds)),
-            max_extra_specialists=int(env.get("MAX_EXTRA_SPECIALISTS", cls.max_extra_specialists)),
             offline=env.get("OFFLINE", "0") == "1",
             resume=env.get("RESUME", "1") != "0",
             context_tokens=max(1024, int(env.get("LLM_CONTEXT_TOKENS", cls.context_tokens))),
@@ -90,8 +83,6 @@ class Config:
             run_searches=max(1, int(env.get("RUN_SEARCHES", cls.run_searches))),
             run_fetches=max(0, int(env.get("RUN_FETCHES", cls.run_fetches))),
             claim_check=env.get("CLAIM_CHECK", "1") != "0",
-            agent_design=env.get("AGENT_DESIGN", cls.agent_design) if env.get("AGENT_DESIGN", cls.agent_design) in (
-                "questions", "sections") else cls.agent_design,
             question_repairs=max(0, int(env.get("QUESTION_REPAIRS", cls.question_repairs))),
             illustrative_projection=env.get("ILLUSTRATIVE_PROJECTION", "0") == "1",
         )

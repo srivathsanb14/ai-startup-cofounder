@@ -13,6 +13,7 @@
 - stage: idea
 - payer: business
 - business model: -
+- archetype: saas_subscription
 - network product: False
 - venue: shop
 - category: coffee shop staff scheduling software
@@ -75,11 +76,25 @@
 - Query (seed): coffee shop staff scheduling pricing premium plan -> 5 results, 5 relevant
 - Query (seed): RosterPal pricing -> 0 results, 0 relevant
 - Query (seed): ShiftBrew pricing -> 1 results, 1 relevant
+- Query (seed): site:crunchbase.com coffee shop staff scheduling -> 5 results, 5 relevant
 - Evidence packet: E2 (rosterpal.test), E4 (shiftbrew.test), E8 (meetup.com), E1 (forum.coffeeowners.test), E6 (blog.founderstories.test), E5 (austinchronicle.test)
 - Q-R1-F1 [fact | partially_supported | finding | neutral] RosterPal is free for up to 10 employees. - sources: E2; types: official_vendor; flags: vendor's own claim: no independent source
 - Q-R1-F2 [fact | partially_supported | finding | neutral] ShiftBrew scheduling costs $39 per month per location. - sources: E4; types: official_vendor; flags: vendor's own claim: no independent source
 - Q-R1-F3 [fact | partially_supported | off_question | neutral] A monthly meetup group for independent coffee shop owners in Austin to share hiring and staffing tips. - sources: E8; types: forum_community
 - Note: Q-R1-F3 does not address this question (revenue); not used
+
+### Q-O1 What do comparable companies spend on key roles (engineering, sales) and what funding have similar startups raised?
+
+- Status: not answered by the evidence; attempts: 1
+- Query (seed): site:glassdoor.com coffee shop staff scheduling software engineer salary -> 5 results, 0 relevant
+- Query (seed): site:crunchbase.com coffee shop staff scheduling startup funding -> 5 results, 0 relevant
+- Query (seed): coffee shop staff scheduling startup raises funding -> 5 results, 0 relevant
+- Query (seed): site:crunchbase.com coffee shop staff scheduling funding -> 5 results, 0 relevant
+- Query (seed): site:glassdoor.com coffee shop staff scheduling engineer salary -> 5 results, 0 relevant
+- Query (seed): coffee shop staff scheduling startup funding round crunchbase -> 5 results, 0 relevant
+- Query (seed): coffee shop staff scheduling SaaS pricing ARPU benchmark -> 5 results, 0 relevant
+- Evidence packet: none
+- Unknown: no evidence
 
 ### Q-M1 How many shops are there Austin, or how many shops and members, as a basis for a bottom-up market estimate?
 
@@ -135,14 +150,13 @@
 
 ### Q-K2 What do users of RosterPal and ShiftBrew dislike or wish were different?
 
-- Status: partly answered; attempts: 1
-- Query (seed): RosterPal app reviews -> 1 results, 1 relevant
-- Query (seed): ShiftBrew app reviews -> 1 results, 1 relevant
-- Query (seed): RosterPal reddit -> 0 results, 0 relevant
-- Evidence packet: E7 (apps.apple.com), E2 (rosterpal.test)
-- Q-K2-F1 [fact | partially_supported | finding | supports] The shift swap feature keeps crashing and I wish it handled availability better for part-time baristas. - sources: E7; types: app_store; flags: vendor's own claim: no independent source
-- Q-K2-F2 [fact | partially_supported | off_question | neutral] RosterPal is free for up to 10 employees. - sources: E2; types: official_vendor; flags: vendor's own claim: no independent source
-- Note: Q-K2-F2 does not address this question (competition); not used
+- Status: not answered by the evidence; attempts: 1
+- Query (seed): RosterPal app reviews (run search budget)
+- Query (seed): ShiftBrew app reviews (run search budget)
+- Query (seed): RosterPal reddit (run search budget)
+- Evidence packet: E2 (rosterpal.test)
+- Q-K2-F1 [fact | partially_supported | off_question | neutral] RosterPal is free for up to 10 employees. - sources: E2; types: official_vendor; flags: vendor's own claim: no independent source
+- Note: Q-K2-F1 does not address this question (competition); not used
 
 ## D. Economics: assumptions, calculations and sensitivity
 
@@ -187,134 +201,6 @@ Multi-year projection: not produced: price and reachable-market inputs are not e
 
 The research-planning agent restates the idea and builds an assumptions map (desirability, viability, feasibility; Strategyzer assumptions mapping). Each research question is answered from a small evidence packet (at most two items per website, preferred source types first) by one narrow extraction call; code validates every finding (support, source independence, geography, question fit). The synthesis rules, economics and experiments are deterministic. Frameworks: Y Combinator's idea-evaluation questions, Sequoia's business-plan outline, Strategyzer's assumptions mapping.
 
----
-
-# Part 2: research-run evidence log (report-v3 appendix)
-
-## Evidence and methodology appendix
-
-For: Coffee Shop Staff Scheduling Software - Founder Decision Memo. Report schema report-v3; source run 2026-11-09 (adaptive-v2).
-
-## A. Corrections applied to this report
-
-None.
-
-## B. Open questions and next actions
-
-| Question | Why it matters | Not yet established | Next action | Who |
-|---|---|---|---|---|
-| Why someone would switch from RosterPal, ShiftBrew | Direct alternatives already address the same need; without a reason to switch, adoption stalls. | Whether their users are dissatisfied, and with what. | Ask 8-10 current users of these alternatives what fails for them; compare features side by side. | founder |
-| Initial target segment | It decides channels, features and pricing. | Which sub-group feels the problem most and can be reached first. | Interview 10-15 people from that group in Austin; ask when the problem last happened and what they did. | founder |
-| Willingness to pay for this product | Price and conversion decide whether the business can cover its costs. | What these customers would pay for this product, and how many would. | Run a pricing test: landing page with two price points and a pre-order or waitlist button. | founder |
-| Current workaround | The workaround is the real competitor and sets the bar. | How people solve this today and how well it works. | Search community forums for how people currently solve it; confirm in interviews. | web research + founder |
-| How often the problem occurs | A rare problem does not sustain an app habit. | Frequency and severity for the target group. | Ask in interviews: 'when did this last happen?' | founder |
-| How to reach early users | Acquisition cost depends on a reachable channel. | Which channel brings sign-ups at what cost. | Test 2 channels (e.g. community posts, venue flyers) with a sign-up form; record cost per sign-up. | founder |
-| Size of the reachable Austin market | Shows whether the launch area can support the business. | Missing inputs: Active local participants, Share with the problem, Share reachable in year 1… | Collect the missing inputs as listed in the market table (venue counts first). | web research + founder |
-| Minimum user journey and architecture | Determines build cost, timeline and which risks matter. | A component list with responsibilities and build/buy choices was not produced. | Rerun the technical role (it now requires generic components), or sketch the journey: sign up -> set availability ->… | web research |
-
-## C. Claims and support
-
-Status comes from a lexical screen by code plus a fallible model check (recorded separately in the JSON). Lexical matches alone are at most 'partially supported'. Type: external fact, source-reported (a vendor about itself), assumption or proposal.
-
-### Competitor
-
-| Claim | Status | Type | Sources | Note |
-|---|---|---|---|---|
-| Search result for RosterPal: RosterPal - free staff scheduling for small teams | unsupported | source reported | E2 | model check: [mock] word overlap check |
-| Search result for ShiftBrew: ShiftBrew pricing - plans for cafes | unsupported | source reported | E4 | model check: [mock] word overlap check |
-| RosterPal pricing: unknown | explicit assumption | assumption |  | stated as an estimate or unknown |
-| ShiftBrew pricing: unknown | explicit assumption | assumption |  | stated as an estimate or unknown |
-| Scheduling pricing: unknown | explicit assumption | assumption |  | stated as an estimate or unknown |
-| Austin pricing: unknown | explicit assumption | assumption |  | stated as an estimate or unknown |
-
-### Customer
-
-| Claim | Status | Type | Sources | Note |
-|---|---|---|---|---|
-| As a cafe owner I spend about three hours every week building the staff schedule in a spreadsheet. | partially supported | external fact | E3 | lexical match only (numbers and wording found); not semantically verified |
-| We tried a scheduling app but went back to paper; for six staff a printed roster works fine and costs nothing. | partially supported | external fact | E1 | lexical match only (numbers and wording found); not semantically verified |
-| Austin has more than 320 independent coffee shops, according to the 2026 city business directory. | partially supported | source reported | E5 | lexical match only (numbers and wording found); not semantically verified |
-| We tried a scheduling app but went back to paper; for six staff a printed roster works fine and costs nothing. | partially supported | external fact | E1 | lexical match only (numbers and wording found); not semantically verified |
-| A monthly meetup group for independent coffee shop owners in Austin to share hiring and staffing tips. | partially supported | external fact | E8 | lexical match only (numbers and wording found); not semantically verified |
-| As a cafe owner I spend about three hours every week building the staff schedule in a spreadsheet. | partially supported | external fact | E3 | lexical match only (numbers and wording found); not semantically verified |
-| We tried a scheduling app but went back to paper; for six staff a printed roster works fine and costs nothing. | partially supported | external fact | E1 | lexical match only (numbers and wording found); not semantically verified |
-| A monthly meetup group for independent coffee shop owners in Austin to share hiring and staffing tips. | partially supported | external fact | E8 | lexical match only (numbers and wording found); not semantically verified |
-| As a cafe owner I spend about three hours every week building the staff schedule in a spreadsheet. | partially supported | external fact | E3 | lexical match only (numbers and wording found); not semantically verified |
-
-### Revenue
-
-| Claim | Status | Type | Sources | Note |
-|---|---|---|---|---|
-| RosterPal is free for up to 10 employees. | partially supported | source reported | E2 | lexical match only (numbers and wording found); not semantically verified |
-| ShiftBrew scheduling costs $39 per month per location. | partially supported | source reported | E4 | lexical match only (numbers and wording found); not semantically verified |
-| A monthly meetup group for independent coffee shop owners in Austin to share hiring and staffing tips. | partially supported | external fact | E8 | lexical match only (numbers and wording found); not semantically verified |
-
-### Market
-
-| Claim | Status | Type | Sources | Note |
-|---|---|---|---|---|
-| RosterPal is free for up to 10 employees. | partially supported | source reported | E2 | lexical match only (numbers and wording found); not semantically verified |
-| Austin has more than 320 independent coffee shops, according to the 2026 city business directory. | partially supported | source reported | E5 | lexical match only (numbers and wording found); not semantically verified |
-| A monthly meetup group for independent coffee shop owners in Austin to share hiring and staffing tips. | partially supported | external fact | E8 | lexical match only (numbers and wording found); not semantically verified |
-
-### Distribution
-
-| Claim | Status | Type | Sources | Note |
-|---|---|---|---|---|
-| A monthly meetup group for independent coffee shop owners in Austin to share hiring and staffing tips. | partially supported | external fact | E8 | lexical match only (numbers and wording found); not semantically verified |
-| We tried a scheduling app but went back to paper; for six staff a printed roster works fine and costs nothing. | partially supported | external fact | E1 | lexical match only (numbers and wording found); not semantically verified |
-| RosterPal is free for up to 10 employees. | partially supported | source reported | E2 | lexical match only (numbers and wording found); not semantically verified |
-
-### Feasibility
-
-| Claim | Status | Type | Sources | Note |
-|---|---|---|---|---|
-| A shift scheduling backend needs a database of availability, a calendar API and push notification service; | partially supported | external fact | E10 | lexical match only (numbers and wording found); not semantically verified |
-| ShiftBrew scheduling costs $39 per month per location. | partially supported | source reported | E4 | lexical match only (numbers and wording found); not semantically verified |
-| Our coffee shop scheduling startup shut down because small cafes would not pay more than $10 a month and churned after the free… | partially supported | external fact | E6 | lexical match only (numbers and wording found); not semantically verified |
-
-### Risk
-
-| Claim | Status | Type | Sources | Note |
-|---|---|---|---|---|
-| Our coffee shop scheduling startup shut down because small cafes would not pay more than $10 a month and churned after the free… | partially supported | external fact | E6 | lexical match only (numbers and wording found); not semantically verified |
-| Austin has more than 320 independent coffee shops, according to the 2026 city business directory. | partially supported | source reported | E5 | lexical match only (numbers and wording found); not semantically verified |
-| A monthly meetup group for independent coffee shop owners in Austin to share hiring and staffing tips. | partially supported | external fact | E8 | lexical match only (numbers and wording found); not semantically verified |
-
-### Competition
-
-| Claim | Status | Type | Sources | Note |
-|---|---|---|---|---|
-| The shift swap feature keeps crashing and I wish it handled availability better for part-time baristas. | partially supported | source reported | E7 | lexical match only (numbers and wording found); not semantically verified |
-| RosterPal is free for up to 10 employees. | partially supported | source reported | E2 | lexical match only (numbers and wording found); not semantically verified |
-
-## D. Assumption register
-
-| Assumption | Value | Basis | Status | Reason |
-|---|---|---|---|---|
-| market: Active local participants | missing | market input | missing | Ask venue operators for active-member counts; search for published local membership… |
-| market: Share with the problem | missing | market input | missing | Short survey at 2-3 venues (founder). |
-| market: Share reachable in year 1 | missing | market input | missing | Channel test with a sign-up form. |
-| market: Paying share | missing | market input | missing | Pricing test (pre-order or waitlist with price). |
-| market: Monthly price | missing | market input | missing | Pricing test; the model's price is an assumption. |
-
-## E. Financial calculations
-
-Price n/a/month, 0 new paying customers in year 1 growing 0%/yr, churn 0%/yr, CAC n/a, cost of revenue 0%.
-
-| Year | Paying customers | Revenue | Operating result | Cumulative cash |
-|---|---|---|---|---|
-
-Team: . One-off startup costs: .
-
-## F. Issues and review history
-
-
-## G. Research history and budgets
-
-- **competitor:** 5 searches (5 with relevant results), 2 pages read; stopped: no search or page-read budget left for this section
-- Run budget used: 38 of 45 searches, 15 of 16 page reads.
-
 ## H. Sources
 
 - **E1** [Scheduling staff at a small coffee shop - forum](https://forum.coffeeowners.test/t/42) *(relevant)*: "We tried a scheduling app but went back to paper; for six staff a printed roster works fine and costs nothing."
@@ -323,30 +209,13 @@ Team: . One-off startup costs: .
 - **E4** [ShiftBrew pricing - plans for cafes](https://shiftbrew.test/pricing) *(weak)*: "ShiftBrew scheduling costs $39 per month per location. ShiftBrew helps cafes build shift schedules."
 - **E5** [Austin coffee scene report](https://www.austinchronicle.test/food/coffee-2026) *(relevant)*: "Austin has more than 320 independent coffee shops, according to the 2026 city business directory."
 - **E6** [Why our cafe scheduling startup shut down](https://blog.founderstories.test/cafe-shifts) *(relevant)*: "Our coffee shop scheduling startup shut down because small cafes would not pay more than $10 a month and churned after the free trial."
-- **E7** [ShiftBrew reviews - App Store](https://apps.apple.com/us/app/shiftbrew/id1) *(irrelevant)*: "The shift swap feature keeps crashing and I wish it handled availability better for part-time baristas."
 - **E8** [Austin Independent Coffee Owners Meetup](https://www.meetup.com/austin-coffee-owners/) *(relevant)*: "A monthly meetup group for independent coffee shop owners in Austin to share hiring and staffing tips."
 - **E10** [Building a shift scheduling backend with a calendar API](https://devblog.test/shift-api) *(weak)*: "A shift scheduling backend needs a database of availability, a calendar API and push notification service; open source libraries handle recurring shifts."
 
-10 sources were collected; 9 are cited above. All are in the JSON with relevance scores.
+10 sources were collected; 8 are cited above. All are in the JSON with relevance scores.
 
-## I. Validation layers
-
-| Layer | Result |
-|---|---|
-| Source credibility | 26 citations behind supported claims: forum community 13, official vendor 9, blog other 3, app store 1 |
-| Independence | 38% of those citations come from the companies' own sites or app stores |
-| Claim flags | 21 claims flagged (vendor-only, single website, low-credibility statistic, dated); 0 downgraded |
-| Plausibility | 1 warning(s); ranges are heuristics, not benchmarks |
-| Consistency | year-1 paying customers vs local participants: not checkable; modelled price vs willingness to pay: not checkable |
-| Fact-checker reliability | passed all 1 control probes |
-| Publication gate | passed (48 numbers checked) |
-
-- Plausibility (warning): cac = None — zero acquisition cost. Even organic growth costs time or money.
-- Consistency, year-1 paying customers vs local participants: **not checkable** — local participant count is unknown, so 0 year-1 paying customers cannot be checked against the market.
-- Consistency, modelled price vs willingness to pay: **not checkable** — willingness to pay is unknown.
-
-## J. Runtime and models
+## I. Runtime and models
 
 - Workflow: questions-v1; models: {'main': 'ScriptedSmallModel', 'fast': 'ScriptedSmallModel'}; elapsed: 0 s.
-- Budget: 0 min; context 4096 tokens; reply ceiling 1600; review rounds 1.
-
+- Tokens (est.): prompt ~0, reply ~0, total ~0; LLM wall time 0.0 s (? of run).
+- Budget: 0 min; context 4096 tokens; reply ceiling 1600.

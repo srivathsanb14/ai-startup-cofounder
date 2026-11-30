@@ -1,4 +1,3 @@
-from .base import AgentResult, AgentSpec
-from . import specs
+from .base import AgentResult
 
-__all__ = ["AgentResult", "AgentSpec", "specs"]
+__all__ = ["AgentResult"]

@@ -19,8 +19,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from startup_cofounder import claims as claimlib  # noqa: E402
-from startup_cofounder import final_review, identity, validators  # noqa: E402
-from startup_cofounder.audit import ledger_from_sources  # noqa: E402
+from startup_cofounder import identity, validators  # noqa: E402
+from startup_cofounder.evidence import ledger_from_sources  # noqa: E402
 from startup_cofounder.relevance import RelevanceBook, ResearchFrame  # noqa: E402
 
 RUNS = {"1105": ROOT / "tests" / "fixtures" / "failed_run_20261105.json",
@@ -104,7 +104,7 @@ def claim_support_saved(runs, gold):
 
 
 def claim_support_published(runs, gold):
-    """Saved statuses after the v3.1 report re-screen (questions, geography) and credibility layer: what the report
+    """Saved statuses after the report re-screen (questions, geography) and credibility layer: what the report
     now publishes from the same saved run."""
     pairs = []
     for g in gold["claims"]:
@@ -130,19 +130,6 @@ def identity_layer(runs, gold):
     counted["direct_correct"] = sum(1 for a, b, _ in pairs if (a == "direct") == (b == "direct"))
     counted["predictions"] = [(n, a, b) for a, b, n in pairs]
     return counted
-
-
-def financial_statements(gold):
-    pairs = []
-    for g in gold["financial_statements"]:
-        found = final_review.financial_statements({"executive_summary": g["text"]},
-                                                  {"breakeven_year": g["breakeven_year"],
-                                                   "payback_year": g["payback_year"]})
-        pairs.append((g["contradiction"], bool(found), g["text"]))
-    correct = sum(1 for a, b, _ in pairs if a == b)
-    return {"n": len(pairs), "accuracy": round(correct / len(pairs), 2),
-            "missed_contradictions": [t for a, b, t in pairs if a and not b],
-            "false_alarms": [t for a, b, t in pairs if b and not a]}
 
 
 def live_checker(runs, gold, model: str, base_url: str):
@@ -181,8 +168,8 @@ def run(model=None, base_url="http://localhost:11434/v1") -> dict:
     out = {"relevance gate": relevance(runs, gold), "source type": source_types(runs, gold),
            "claim support (code only)": claim_support_code(runs, gold),
            "claim support (as saved: code + 3B check)": claim_support_saved(runs, gold),
-           "claim support (published: saved + v3.1 re-screen)": claim_support_published(runs, gold),
-           "competitor identity": identity_layer(runs, gold), "financial statements": financial_statements(gold)}
+           "claim support (published: saved + re-screen)": claim_support_published(runs, gold),
+           "competitor identity": identity_layer(runs, gold)}
     if model:
         out["fact-checker live (%s)" % model] = live_checker(runs, gold, model, base_url)
     return out

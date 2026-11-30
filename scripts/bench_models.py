@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Time isolated chat completions and (for Ollama) report loaded VRAM — for Ach's GPU / model questions.
+"""Time isolated chat completions and (for Ollama) report loaded VRAM, to compare models and GPUs.
 
 Does not run the full pipeline. Use this on lab GPUs to compare Qwen 7B vs 14B (or any OpenAI-compatible model)
 before a long assessment.
@@ -98,7 +98,7 @@ def main() -> int:
                 row["context_length"] = match.get("context_length")
         rows.append(row)
         print(json.dumps(row, indent=2))
-    print("\nCopy wall_s / tokens into docs/progress/ach_checkin_todos.md lab table.")
+    print("\nRecord wall_s and tokens alongside your results (see docs/EVALUATION.md).")
     return 0 if all("error" not in r for r in rows) else 1
 
 

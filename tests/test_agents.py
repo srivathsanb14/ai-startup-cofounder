@@ -1,9 +1,9 @@
-"""Regression tests for the question-driven agents (report-v4).
+"""Tests for the question-driven agents and the decision report.
 
 Covers: preservation of the founder's idea, competitor identity, customer segmentation, geographic applicability,
 unsupported pricing, financial consistency, evidence independence, cross-section contradictions, stage-appropriate
 experiments, a second startup concept (B2B scheduling, stub web + scripted small model), and regeneration of the
-saved Nov 5 / Nov 6 runs without network or model calls.
+two saved runs without network or model calls.
 """
 import ast
 import json
@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 import stubweb
-from startup_cofounder import economics2, memo_v4, report_v4, retrieval, synthesis
+from startup_cofounder import economics, memo, report, retrieval, synthesis
 from startup_cofounder.analyst import Analyst, packet
 from startup_cofounder.brief import build_brief
 from startup_cofounder.config import Config
@@ -37,15 +37,15 @@ def _load(name):
 @pytest.fixture(scope="module")
 def nov6():
     d = _load("run_20261106.json")
-    m = report_v4.build(d, regenerated=True)
-    return d, m, memo_v4.render_memo(m)
+    m = report.build(d, regenerated=True)
+    return d, m, memo.render_memo(m)
 
 
 @pytest.fixture(scope="module")
 def nov5():
     d = _load("failed_run_20261105.json")
-    m = report_v4.build(d, regenerated=True)
-    return d, m, memo_v4.render_memo(m)
+    m = report.build(d, regenerated=True)
+    return d, m, memo.render_memo(m)
 
 
 @pytest.fixture(scope="module")
@@ -55,12 +55,12 @@ def coffee(tmp_path_factory):
     with pytest.MonkeyPatch.context() as mp:
         stubweb.install(mp, calls)
         tmp = tmp_path_factory.mktemp("coffee")
-        cfg = Config(agent_design="questions", backend="mock", max_workers=1, cache_dir=tmp / "c",
+        cfg = Config(backend="mock", max_workers=1, cache_dir=tmp / "c",
                      output_dir=tmp / "o", resume=False)
         a = Pipeline(cfg, llm=stubweb.ScriptedSmallModel()).run(stubweb.IDEA, fresh=True)
         d = a.to_dict()
     m = d["report"]
-    return d, m, memo_v4.render_memo(m), calls
+    return d, m, memo.render_memo(m), calls
 
 
 def _prose(memo):
@@ -196,33 +196,33 @@ def test_placeholder_price_without_evidence(nov6):
 # ------------------------------------------------------------------ 6. financial consistency
 def test_breakeven_arithmetic_is_consistent():
     b = build_brief(CLIMB, {}, {})
-    e = economics2.build(b)
+    e = economics.build(b)
     unit = e["unit"]["contribution_per_paying_month"]
     for s in e["scenarios"].values():
         assert s["breakeven_paying"] * unit >= s["fixed_monthly"] > (s["breakeven_paying"] - 1) * unit
         assert s["funding_to_milestone"] >= s["mvp_cash"]
     assert e["projection"] is None  # inputs are not evidence-based and no illustration was asked for
-    assert economics2.build(b, illustrative=True)["projection"]["illustrative"] is True
+    assert economics.build(b, illustrative=True)["projection"]["illustrative"] is True
 
 
 def test_no_automatic_four_person_team():
     b = build_brief(CLIMB, {}, {})
-    e = economics2.build(b)
+    e = economics.build(b)
     assert e["base_scenario"] == "solo_bootstrapped"
     assert e["scenarios"]["solo_bootstrapped"]["fixed_monthly"] < 1000
     assert "two full-time" in e["scenarios"]["venture_backed"]["team"]
 
 
 def test_every_financial_assumption_has_basis_and_rationale():
-    e = economics2.build(build_brief(stubweb.IDEA, {}, {}))
+    e = economics.build(build_brief(stubweb.IDEA, {}, {}))
     for a in e["assumptions"]:
         assert a["basis"] and a["rationale"] and a["uncertainty"] in ("low", "medium", "high")
         assert a["low"] <= a["value"] <= a["high"]
 
 
 def test_prices_are_normalised_to_monthly():
-    assert economics2.prices_in("$59.99/year or $7.99 per month") == [5.0, 7.99]
-    assert economics2.prices_in("Day pass $22 per visit") == []  # a venue's entry fee is not the app's price
+    assert economics.prices_in("$59.99/year or $7.99 per month") == [5.0, 7.99]
+    assert economics.prices_in("Day pass $22 per visit") == []  # a venue's entry fee is not the app's price
 
 
 def test_memo_numbers_are_traceable(nov6, nov5, coffee):
@@ -335,10 +335,10 @@ def test_repairs_are_targeted_and_measured(coffee):
 
 
 def test_report_structure_and_length(nov6, coffee):
-    for memo in (nov6[2], coffee[2]):
-        pos = [memo.find(s) for s in SECTIONS]
+    for text in (nov6[2], coffee[2]):
+        pos = [text.find(s) for s in SECTIONS]
         assert all(p >= 0 for p in pos) and pos == sorted(pos)
-        words = len(_prose(memo).split())
+        words = len(_prose(text).split())
         assert 700 <= words <= 2200, words  # roughly 2-4 pages
 
 
@@ -347,16 +347,16 @@ def test_extractive_regeneration_is_labelled_and_offline(monkeypatch):
         raise AssertionError("regeneration must not search")
     monkeypatch.setattr(retrieval, "run_queries", no_web)
     d = _load("run_20261106.json")
-    m = report_v4.build(d, regenerated=True)
+    m = report.build(d, regenerated=True)
     assert m["evidence_mode"] == "saved_extractive"
-    assert "Evidence mode: regenerated from saved sources" in memo_v4.render_memo(m)
+    assert "Evidence mode: regenerated from saved sources" in memo.render_memo(m)
     for q in m["questions"].values():
         assert q["status"] in ("evidence_located", "insufficient")  # never "answered" without a model
 
 
 def test_appendix_has_assumptions_questions_and_economics(nov6):
     _, m, _ = nov6
-    app = memo_v4.render_appendix(m)
+    app = memo.render_appendix(m)
     for h in ("## A. Idea brief", "## B. Assumptions map", "## C. Research questions", "## D. Economics",
               "## E. Cross-section checks"):
         assert h in app
@@ -364,7 +364,7 @@ def test_appendix_has_assumptions_questions_and_economics(nov6):
 
 def test_new_modules_parse_as_python39():
     root = Path(__file__).resolve().parent.parent / "startup_cofounder"
-    for name in ("brief", "questions", "analyst", "economics2", "synthesis", "report_v4", "memo_v4", "render",
+    for name in ("brief", "questions", "analyst", "economics", "synthesis", "report", "memo", "render",
                  "pipeline", "regenerate"):
         ast.parse((root / (name + ".py")).read_text(), feature_version=(3, 9))
 

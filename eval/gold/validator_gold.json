@@ -74,17 +74,5 @@
     {"run": "1106", "name": "Crimpd", "label": "adjacent", "note": "training app"},
     {"run": "1106", "name": "Vertical-Life", "label": "adjacent", "note": "logbook / topo app"},
     {"run": "1106", "name": "LogSent", "label": "adjacent"}
-  ],
-  "financial_statements": [
-    {"text": "The financial model shows a break-even period within 5 years.", "breakeven_year": null, "payback_year": null, "contradiction": true},
-    {"text": "The model shows break-even within 5 years, but payback is not within 5 years.", "breakeven_year": null, "payback_year": null, "contradiction": true},
-    {"text": "The scenario does not break even within five years.", "breakeven_year": null, "payback_year": null, "contradiction": false},
-    {"text": "We aim to break even by year 3.", "breakeven_year": null, "payback_year": null, "contradiction": false},
-    {"text": "The business becomes profitable in year 4.", "breakeven_year": 4, "payback_year": 5, "contradiction": false},
-    {"text": "The business becomes profitable by year 2.", "breakeven_year": 4, "payback_year": 5, "contradiction": true},
-    {"text": "Cumulative cash turns positive within five years.", "breakeven_year": 3, "payback_year": null, "contradiction": true},
-    {"text": "Payback is not reached within 5 years.", "breakeven_year": 3, "payback_year": 4, "contradiction": true},
-    {"text": "Success looks like break-even within five years.", "breakeven_year": null, "payback_year": null, "contradiction": false},
-    {"text": "Operating profit is positive from year 3, and cash payback follows in year 5.", "breakeven_year": 3, "payback_year": 5, "contradiction": false}
   ]
 }

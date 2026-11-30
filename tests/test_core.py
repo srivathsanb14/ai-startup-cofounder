@@ -1,7 +1,6 @@
 import pytest
 
 from startup_cofounder.evidence import EvidenceLedger, normalize_findings
-from startup_cofounder.finance import project, sanitize
 from startup_cofounder.jsonutil import extract_json
 
 
@@ -39,36 +38,6 @@ def test_unsourced_facts_are_downgraded():
     assert findings[3].kind == "estimate" and findings[3].note == "no valid citation"
     assert findings[4].kind == "estimate" and not findings[4].downgraded
     assert findings[5].kind == "estimate"
-
-
-def test_sanitize_clamps_and_fixes_percentages():
-    a = sanitize({"annual_churn": 20, "cogs_pct": "25%", "arpu_monthly": "$1,200", "growth_rate": 99, "team": "bad"})
-    assert a["annual_churn"] == pytest.approx(0.2)
-    assert a["cogs_pct"] == pytest.approx(0.25)
-    assert a["arpu_monthly"] == 1200
-    assert a["growth_rate"] == 5.0
-    assert a["team"]  # default team restored
-
-
-def test_projection_math():
-    p = project({
-        "arpu_monthly": 100, "year1_new_customers": 100, "growth_rate": 1.0, "annual_churn": 0.0,
-        "cogs_pct": 0.0, "cac": 0, "other_opex_annual": 0, "payroll_burden": 0.0,
-        "team": [{"role": "x", "count": 1, "annual_salary": 50000, "start_year": 1}],
-        "startup_costs": [{"item": "a", "amount": 10000}],
-    })
-    t = p.table
-    assert t.loc[0, "customers_end"] == 100
-    assert t.loc[0, "revenue"] == pytest.approx(100 * 12 * 50)  # average of 0 and 100 customers
-    assert t.loc[1, "new_customers"] == 200 and t.loc[1, "customers_end"] == 300
-    assert t.loc[0, "operating_profit"] == pytest.approx(60000 - 50000)
-    assert t.loc[0, "cumulative_cash"] == pytest.approx(0)
-    assert p.breakeven_year == 1 and p.payback_year == 1 and p.startup_total == 10000
-
-
-def test_projection_without_breakeven():
-    p = project({"arpu_monthly": 1, "year1_new_customers": 1})
-    assert p.breakeven_year is None and p.payback_year is None and p.peak_funding_need > 0
 
 
 def test_web_search_provider_order(monkeypatch):
@@ -132,23 +101,6 @@ def test_ddgs_provider_is_used_cached_and_respects_offline(monkeypatch, tmp_path
             search.web_search("never seen before")
     finally:
         Http.configure(None, offline=False)
-
-
-def test_unit_economics_scenarios_sensitivity():
-    from startup_cofounder.finance import scenarios, sensitivity, unit_economics, sanity_flags
-    a = {"arpu_monthly": 50, "year1_new_customers": 200, "cac": 100, "cogs_pct": 0.2, "annual_churn": 0.2}
-    ue = unit_economics(a)
-    assert ue["gross_margin_monthly"] == pytest.approx(40)
-    assert ue["cac_payback_months"] == pytest.approx(2.5)
-    assert ue["ltv_cac"] == pytest.approx(ue["ltv"] / 100)
-    sc = scenarios(a)
-    last = {k: v.table.iloc[-1]["operating_profit"] for k, v in sc.items()}
-    assert last["pessimistic"] < last["base"] < last["optimistic"]
-    sens = sensitivity(a)
-    assert sens[0]["swing"] >= sens[-1]["swing"] and len(sens) == 6
-    bad = unit_economics({"arpu_monthly": 10, "cac": 500, "annual_churn": 0.6})
-    assert any("LTV/CAC" in f for f in sanity_flags(project({"arpu_monthly": 10, "cac": 500}), bad))
-    assert unit_economics({"cac": 0})["cac_payback_months"] == 0.0
 
 
 def test_disabled_tools_are_hidden(monkeypatch):

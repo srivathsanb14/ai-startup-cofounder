@@ -1,4 +1,5 @@
-"""A cooperative wall-clock budget with time reserved for the final report."""
+"""A cooperative wall-clock budget. Research stops at the deadline; the rest of the budget (a fifth, at most ten
+minutes) is headroom for the question review, repairs already in flight and the report."""
 import time
 
 
@@ -7,23 +8,16 @@ class RunBudget:
         self.clock = clock
         self.started = clock()
         self.total = max(0, minutes * 60)
-        reserve = min(600, self.total / 5)
-        self.deadlines = {
-            "research": self.started + self.total - reserve,
-            "financial": self.started + self.total - reserve / 2,
-            "synthesis": self.started + self.total,
-        }
-        self.phase = "research"
-        self.exhausted = set()
+        self.deadline = self.started + self.total - min(600, self.total / 5)
+        self.expired = False
 
     def remaining(self):
         if not self.total:
             return float("inf")
-        return max(0, self.deadlines[self.phase] - self.clock())
+        return max(0, self.deadline - self.clock())
 
     def available(self):
         if self.remaining() < 1:
-            self.exhausted.add(self.phase)
+            self.expired = True
             return False
         return True
-

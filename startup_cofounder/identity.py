@@ -14,16 +14,63 @@ Relation to the founder's product:
 from __future__ import annotations
 
 import re
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, Iterable, List, Sequence
 from urllib.parse import urlparse
-
-from .quality import _clean_name, valid_company_name
 
 RELATIONS = ("direct", "substitute", "adjacent", "irrelevant", "unresolved")
 COUNTED = ("direct", "substitute", "adjacent")
 AGGREGATORS = ("wikipedia.org", "news.google.com", "tripadvisor.", "indeed.com", "capterra.", "g2.com", "reddit.com",
                "youtube.com", "facebook.com", "linkedin.com", "crunchbase.com", "apps.apple.com", "play.google.com",
                "medium.com", "trustpilot.", "glassdoor.", "yelp.com", "amazon.", "ycombinator.com")
+
+
+SUFFIXES = r"\b(inc|llc|ltd|corp|corporation|co|company|gmbh|plc|the|\(mock\))\b\.?"
+# Words that mark an article title or sentence rather than a company or product name.
+_TITLE_WORDS = {"best", "top", "guide", "review", "reviews", "alternatives", "alternative", "versus", "vs", "how", "why",
+                "what", "are", "is", "was", "good", "actually", "apps", "list", "compared", "comparison", "ranked",
+                "your", "you", "our", "this", "that", "news", "market", "industry", "report", "pricing"}
+
+
+def _clean_name(name: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(SUFFIXES, " ", str(name).lower())).strip(" .,-")
+
+
+def valid_company_name(name: str) -> bool:
+    """False for evidence ids, sentences and article titles that a model sometimes returns as a 'name'."""
+    name = (name or "").strip()
+    if not name or len(name) > 40 or re.fullmatch(r"\[?E\d+\]?", name, flags=re.I):
+        return False
+    name = re.sub(r",\s*(inc|llc|ltd|corp|co|gmbh|plc)\.?$", "", name, flags=re.I)  # "Zoom Video, Inc."
+    if re.search(r"\b(19|20)\d\d\b|[?!:;]|,", name):
+        return False
+    words = re.findall(r"[A-Za-z0-9&'.\-]+", name)
+    if not words or len(words) > 4:
+        return False
+    return not any(w.lower().strip(".-'") in _TITLE_WORDS for w in words)
+
+
+def name_seen(name: str, corpus: str) -> bool:
+    """True if a plausible company/product name (or its distinctive first word) appears in collected evidence."""
+    clean = _clean_name(name)
+    if not clean or not corpus or not valid_company_name(name):
+        return False
+    if clean in corpus:
+        return True
+    first = clean.split()[0]
+    return len(first) >= 4 and re.search(r"\b%s\b" % re.escape(first), corpus) is not None
+
+
+def mentions_product(text: str, products: Iterable[str]) -> List[str]:
+    """Product names (from the verified list) that appear as whole words in the text."""
+    low = " %s " % (text or "").lower()
+    hits = []
+    for p in products:
+        name = str(p or "").strip()
+        if len(name) < 3:
+            continue
+        if re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(name.lower()), low):
+            hits.append(name)
+    return hits
 
 
 def name_token(name: str) -> str:

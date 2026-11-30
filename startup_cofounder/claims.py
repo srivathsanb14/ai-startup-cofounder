@@ -16,14 +16,13 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass, field
-from typing import Dict, List, Optional, Sequence
+from typing import List, Optional, Sequence
 
 from .evidence import _numbers, _words
 from .relevance import neutralize, terms
 
 HEDGE_RX = re.compile(r"\b(estimat|assum|unknown|approximately|about|around|roughly|likely|may|might|could|"
                       r"probably|perhaps|uncertain|not (established|known)|guess|hypothes|moderate|depend)", re.I)
-CLAIM_TYPES = ("external_fact", "source_reported", "calculation", "assumption", "proposal", "open_question")
 STATUSES = ("supported", "partially_supported", "unsupported", "contradicted", "explicit_assumption")
 RANK = {"contradicted": 0, "unsupported": 1, "explicit_assumption": 2, "partially_supported": 3, "supported": 4}
 
@@ -274,10 +273,3 @@ def rescreen(c: dict, frame=None) -> dict:
         c["explanation"] = "re-screened: " + "; ".join(notes)
         c["rescreen"] = notes
     return c
-
-
-def coverage(claims: Sequence[Claim]) -> Dict[str, int]:
-    out = {s: 0 for s in STATUSES}
-    for c in claims:
-        out[c.status] = out.get(c.status, 0) + 1
-    return out

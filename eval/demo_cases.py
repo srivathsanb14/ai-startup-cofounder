@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from startup_cofounder.config import Config  # noqa: E402
 from startup_cofounder.pipeline import Pipeline  # noqa: E402
-from startup_cofounder.report import render_markdown  # noqa: E402
+from startup_cofounder.render import render  # noqa: E402
 
 CASES = [
     {"name": "airbnb", "idea": "An online marketplace where homeowners rent out spare rooms and homes to travelers",
@@ -37,23 +37,21 @@ def score(assessment, known):
     comps = [c for c in (comp.output.get("competitors", []) if comp else []) if isinstance(c, dict)]
     names = " ".join(str(c.get("name", "")).lower() for c in comps)
     hits = [k for k in known if k in names]
-    findings = [f for r in assessment.results.values() for f in r.findings]
-    facts = [f for f in findings if f.kind == "fact"]
     top3 = comps[:3]
+    model = assessment.to_dict()["report"]
+    statuses = [q["status"] for q in model["questions"].values()]
+    findings = [f for q in model["questions"].values() for f in q.get("findings") or [] if f.get("role") == "finding"]
     return {
         "competitors_found": len(comps),
         "top3_known_hits": [k for k in known if k in " ".join(str(c.get("name", "")).lower() for c in top3)],
         "known_competitor_hits": hits,
         "competitor_recall": round(len(hits) / len(known), 2),
         "top3_confirmed_in_sources": sum(bool(c.get("verified")) for c in top3),
-        "fact_ratio": round(len(facts) / len(findings), 2) if findings else 0.0,
-        "downgraded_claims": sum(f.downgraded for f in findings),
+        "questions_answered": sum(s in ("answered", "partial") for s in statuses),
+        "questions": len(statuses),
+        "supported_findings": sum(f.get("status") == "supported" for f in findings),
         "sources": len(assessment.sources),
-        "evidence_grade": assessment.grade,
-        "critic_redos": sum(1 for e in assessment.review_log if e["agent"] != "-"),
-        "verdict": assessment.verdict,
-        "breakeven_year": assessment.projection.breakeven_year,
-        "ltv_cac": round(assessment.unit_economics["ltv_cac"], 1) if assessment.unit_economics.get("ltv_cac") else None,
+        "verdict": model["synthesis"]["verdict"]["verdict"],
         "agent_errors": [r for r, v in assessment.results.items() if v.error],
     }
 
@@ -62,13 +60,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mock", action="store_true")
     parser.add_argument("--offline", action="store_true")
-    parser.add_argument("--rounds", type=int, help="critic rounds")
-    parser.add_argument("--quick", action="store_true", help="no extra specialists, no critic review")
     parser.add_argument("--only", help="substring filter on case name or idea")
     args = parser.parse_args()
-    config = Config.from_env(backend="mock" if args.mock else None, offline=True if args.offline else None,
-                             critic_rounds=0 if args.quick and args.rounds is None else args.rounds,
-                             max_extra_specialists=0 if args.quick else None)
+    config = Config.from_env(backend="mock" if args.mock else None, offline=True if args.offline else None)
     config.output_dir.mkdir(exist_ok=True)
     rows = []
     for case in CASES:
@@ -79,14 +73,17 @@ def main():
         assessment = Pipeline(config).run(case["idea"], fresh=True)
         minutes = round((time.time() - started) / 60, 1)
         rows.append({"case": case["name"], "minutes": minutes, **score(assessment, case["known_competitors"])})
-        (config.output_dir / ("eval-%s.md" % case["name"])).write_text(render_markdown(assessment))
+        data = assessment.to_dict()
+        (config.output_dir / ("eval-%s.md" % case["name"])).write_text(render(data["report"], data)[0])
     (config.output_dir / "eval-results.json").write_text(json.dumps(rows, indent=2))
 
-    print("\n%-10s %-7s %-8s %-9s %-7s %-6s %-6s" % ("case", "recall", "top3 ok", "fact %", "grade", "errors", "min"))
+    print("\n%-10s %-7s %-8s %-9s %-15s %-6s %-6s" % ("case", "recall", "top3 ok", "answered", "verdict", "errors",
+                                                       "min"))
     for r in rows:
-        print("%-10s %-7s %-8s %-9s %-7s %-6s %-6s" % (
-            r["case"], r["competitor_recall"], len(r["top3_known_hits"]), int(100 * r["fact_ratio"]),
-            r["evidence_grade"], len(r["agent_errors"]), r["minutes"]))
+        print("%-10s %-7s %-8s %-9s %-15s %-6s %-6s" % (
+            r["case"], r["competitor_recall"], len(r["top3_known_hits"]), "%d/%d" % (r["questions_answered"],
+                                                                                    r["questions"]),
+            r["verdict"], len(r["agent_errors"]), r["minutes"]))
     print("\nfull results: %s" % (config.output_dir / "eval-results.json"))
 
 

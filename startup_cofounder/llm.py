@@ -50,10 +50,7 @@ class OpenAICompatLLM:
         first = messages[0]["content"] if messages else ""
         role_m = re.match(r"ROLE: (\w+)", first)
         role = role_m.group(1) if role_m else ""
-        reply = reply_tokens(role if role in ("coordinator", "planner", "candidates", "profile", "competitor_summary",
-                                              "customer", "market", "technical", "financial", "verifier", "critic",
-                                              "synthesizer", "brief", "analyst", "qcritic") else "extra",
-                             cfg.max_tokens, cfg.context_tokens, cfg.coordinator_tokens)
+        reply = reply_tokens(role, cfg.max_tokens, cfg.context_tokens, cfg.coordinator_tokens)
         prompt_est = sum(estimate(m.get("content", "")) for m in messages)
         self.stats["calls"] += 1
         self.stats["max_prompt_tokens_est"] = max(self.stats["max_prompt_tokens_est"], prompt_est)
@@ -81,7 +78,7 @@ class OpenAICompatLLM:
         attempt = 0
         while attempt < cfg.llm_attempts:
             if self.budget and not self.budget.available():
-                raise LLMError("Time budget reached for %s; moving to the next phase." % self.budget.phase)
+                raise LLMError("Time budget reached; skipping this call.")
             fmt = formats[0]
             if fmt:
                 payload["response_format"] = fmt
@@ -142,8 +139,6 @@ class MockLLM:
 
         if role == "coordinator":
             return json.dumps(self._plan(idea))
-        if role == "critic":
-            return json.dumps({"approved": True, "gaps": []})
         if role == "brief":  # restates the founder's sentence without adding anything
             from .brief import fallback_fields
             said = re.search(r"FOUNDER'S IDEA: (.+)", first_user)
@@ -201,15 +196,7 @@ class MockLLM:
             "problem": idea,
             "industry": "unspecified",
             "search_keywords": idea.split()[:4],
-            "extra_specialists": [{"role": "regulatory", "focus": "licensing and compliance",
-                                   "questions": "What regulation applies to this business?"}],
-            "tasks": {
-                "customer": "Identify who has this problem and how they cope today.",
-                "competitor": "Find the top three existing players.",
-                "market": "Size the market and find current trends.",
-                "technical": "Assess how hard an MVP is to build.",
-                "financial": "Estimate costs, revenue and profit over five years.",
-            },
+            "tasks": {"competitor": "Find the top three existing players."},
         }
 
     @staticmethod
@@ -230,78 +217,11 @@ class MockLLM:
 
     @staticmethod
     def _final(role: str, idea: str, cite: List[str], title: str = "") -> dict:
-        if cite:  # quote the retrieved headline so the grounding check passes honestly
-            finding = [{"claim": "Search result for %s: %s" % (role, title), "kind": "fact", "source_ids": cite}]
-        else:
-            finding = [{"claim": "[mock] placeholder finding for %s" % role, "kind": "estimate", "source_ids": []}]
-        if role == "customer":
-            return {"summary": "[mock] customer summary for %s" % idea,
-                    "target_segment": "[mock] early adopters of %s" % idea, "problem": "[mock] the core problem",
-                    "frequency": "unknown", "current_workarounds": ["[mock] informal workaround"],
-                    "unmet_need_evidence": "not established", "willingness_to_pay": "unknown",
-                    "reach_channels": ["[mock] community channel"], "open_questions": ["[mock] what would they pay?"],
-                    "segments": [{"name": "Early adopters", "description": "Tech-savvy users of similar tools",
-                                  "pain_points": ["time-consuming manual process"], "willingness_to_pay": "unknown",
-                                  "size_estimate": "unknown"}], "findings": finding}
-        if role == "competitor":
-            comps = [{"name": "Competitor %s (mock)" % c, "url": "", "description": "placeholder",
-                      "pricing": "unknown", "strengths": ["brand"], "weaknesses": ["generic"],
-                      "source_ids": cite} for c in "ABC"]
-            return {"summary": "[mock] competitor summary for %s" % idea, "competitors": comps,
-                    "white_space": "[mock] underserved niche", "findings": finding}
         if role == "competitor_summary":
             return {"summary": "[mock] competitor summary for %s" % idea, "differentiation": "[mock] hypothesis",
                     "differentiation_status": "hypothesis", "switch_reasons": ["[mock] reason"],
                     "unknowns": ["[mock] pricing of alternatives"], "white_space": ""}
-        if role == "market":
-            return {"summary": "[mock] market summary for %s" % idea,
-                    "tam_sam_som": {"tam_usd": 5e9, "sam_usd": 5e8, "som_usd": 5e6,
-                                    "method": "[mock] top-down estimate"},
-                    "launch_market": "[mock] launch area", "inputs": [{"name": "local participants", "value": None,
-                                                                      "unit": "people", "source_ids": []}],
-                    "density_note": "unknown", "open_questions": ["[mock] how many local participants?"],
-                    "trends": ["[mock] growing demand"], "headwinds": ["[mock] incumbents"], "findings": finding}
-        if role == "technical":
-            return {"summary": "[mock] technical summary for %s" % idea, "feasibility_score": 4,
-                    "user_journey": ["sign up", "set preferences", "get a match", "message"],
-                    "components": [{"name": "web app", "responsibility": "user interface", "approach": "build"},
-                                   {"name": "database", "responsibility": "store profiles", "approach": "buy"}],
-                    "dependencies": ["hosting"], "delivery_risks": [{"risk": "data quality", "mitigation": "validation"}],
-                    "effort": {"weeks_low": 6, "weeks_high": 12, "team": "1 developer", "scope": "MVP"},
-                    "key_components": ["web app", "LLM API", "database"], "build_vs_buy": "buy most components",
-                    "main_risks": ["data quality"], "mvp_time_months": 4, "mvp_team_size": 3, "findings": finding}
-        if role == "financial":
-            return {"rationale": "[mock] generic SaaS assumptions", "assumptions": {
-                "arpu_monthly": 40, "year1_new_customers": 150, "growth_rate": 0.9, "annual_churn": 0.2,
-                "cogs_pct": 0.2, "cac": 200, "other_opex_annual": 30000,
-                "team": [{"role": "Founder/CEO", "count": 1, "annual_salary": 90000, "start_year": 1},
-                         {"role": "Engineer", "count": 2, "annual_salary": 120000, "start_year": 1},
-                         {"role": "Growth/Sales", "count": 1, "annual_salary": 85000, "start_year": 2}],
-                "startup_costs": [{"item": "Legal & incorporation", "amount": 5000},
-                                  {"item": "MVP build & tooling", "amount": 40000}]},
-                    "findings": finding}
-        if role not in ("synthesizer",):  # idea-specific extra specialist
-            return {"summary": "[mock] %s summary for %s" % (role, idea), "key_points": ["[mock] point about %s" % idea],
-                    "implications_for_founder": ["[mock] implication for %s" % idea],
-                    "scenarios": [{"scenario": "[mock] misuse of %s" % idea, "harm": "[mock] harm",
-                                   "control": "[mock] control", "limitation": "[mock] limitation", "basis": "proposed"}],
-                    "open_questions": ["[mock] open question"], "findings": finding}
-        return {  # synthesizer
-            "verdict": "validate_first", "verdict_rationale": "[mock] more customer discovery needed",
-            "recommendation": "[mock] run the validation tests below before building",
-            "reasons": ["[mock] demand is not yet shown"], "key_uncertainties": ["[mock] willingness to pay"],
-            "would_change_if": ["[mock] five pre-orders"], "founder_targets": [],
-            "executive_summary": "[mock] Summary of %s." % idea,
-            "scope": {"mvp_features": ["core workflow"], "target_customer": "early adopters",
-                      "out_of_scope": ["enterprise features"], "success_definition": "10 paying pilots"},
-            "risks": [{"risk": "weak demand", "severity": "high", "mitigation": "pre-sell before building"}],
-            "validation_steps": [{"assumption": "customers will pay", "experiment": "landing page + 20 interviews",
-                                  "success_metric": ">=5 pre-orders", "timeframe": "3 weeks",
-                                  "hypothesis": "customers will pay", "category": "viability",
-                                  "test": "landing page + 20 interviews", "metric": "pre-orders",
-                                  "threshold": ">=5 pre-orders (proposed)", "time_cost": "3 weeks, about $100",
-                                  "if_pass": "build the MVP", "if_fail": "revisit the price", "owner": "founder"}],
-            "future_outlook": "[mock] outlook"}
+        raise ValueError("mock model has no reply for role %r" % role)
 
 
 def build_llm(config: Config, fast: bool = False):

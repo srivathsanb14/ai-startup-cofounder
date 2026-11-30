@@ -36,7 +36,7 @@ def system_prompt(role: str, mission: str, schema_text: str, grounded: bool = Tr
     if role == "coordinator":
         rules = ("Return one concise JSON research plan matching this schema:\n" + schema_text.strip()
                  + "\nDo not do the research yet. Use one short sentence per text field, "
-                   "at most five search keywords, and at most two relevant extra specialists. Do not repeat fields.")
+                   "and at most five search keywords. Do not repeat fields.")
     else:
         rules += "\nKeep text concise. Include up to six distinct findings or list items when supported; avoid repetition."
     return "ROLE: %s\n%s\n\n%s" % (role, mission.strip(), rules)

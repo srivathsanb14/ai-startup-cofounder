@@ -1,16 +1,14 @@
-"""Tests for Ach check-in follow-ups: archetypes, finance sources, token metrics, company_data typing."""
+"""Archetypes, financial source templates, token metrics and company-data source typing."""
 import json
 
 import pytest
-import requests
 
 from startup_cofounder import archetypes, metrics
 from startup_cofounder.brief import build_brief
 from startup_cofounder.config import Config
-from startup_cofounder.economics2 import build as build_econ
+from startup_cofounder.economics import build as build_econ
 from startup_cofounder.llm import OpenAICompatLLM
 from startup_cofounder.questions import catalog
-from startup_cofounder.retrieval import SECTION_QUERIES
 from startup_cofounder.validators import classify_source
 
 
@@ -38,11 +36,6 @@ def test_consumer_app_archetype_from_climbing_idea():
     assert b.archetype in ("consumer_app", "marketplace")  # network language may classify as marketplace
     qs = catalog(b)
     assert any("glassdoor.com" in q or "crunchbase.com" in q for qq in qs for _, q in qq.queries)
-
-
-def test_financial_retrieval_templates_include_external_sources():
-    texts = " ".join(t for _, t in SECTION_QUERIES["financial"])
-    assert "glassdoor.com" in texts and "crunchbase.com" in texts
 
 
 def test_company_data_source_type():

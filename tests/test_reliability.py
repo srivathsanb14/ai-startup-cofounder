@@ -1,7 +1,7 @@
-"""Regression tests for the 2026-11-05 failed run and the reliability rework.
+"""Reliability tests: relevance gating, competitor identity, claim support, bounded research, budgets and context.
 
-Each test names the observed failure it guards against. Fixtures: the saved failed assessment
-(tests/fixtures/failed_run_20261105.json) and small synthetic ledgers. No model, no network.
+Fixtures: a saved assessment with many off-topic sources (tests/fixtures/failed_run_20261105.json) and small
+synthetic ledgers. No model, no network.
 """
 import json
 from pathlib import Path
@@ -9,16 +9,15 @@ from pathlib import Path
 import pytest
 
 from startup_cofounder import claims as claimlib
-from startup_cofounder import final_review, fininputs, identity, issues as issuelib, research, retrieval, tokens
-from startup_cofounder.audit import audit, ledger_from_sources
+from startup_cofounder import identity, research, retrieval, tokens
 from startup_cofounder.budget import RunBudget
 from startup_cofounder.config import Config
-from startup_cofounder.evidence import EvidenceLedger
+from startup_cofounder.evidence import EvidenceLedger, ledger_from_sources
 from startup_cofounder.llm import MockLLM
 from startup_cofounder.passages import PassageIndex
 from startup_cofounder.pipeline import Pipeline
 from startup_cofounder.relevance import RelevanceBook, ResearchFrame, neutralize
-from startup_cofounder.report import render_markdown
+from startup_cofounder.render import render
 from startup_cofounder.tools import ALL_TOOLS, Tool, ToolResult
 
 FIXTURE = Path(__file__).parent / "fixtures" / "failed_run_20261105.json"
@@ -38,15 +37,6 @@ def failed_ctx(failed):
     return failed, ledger, frame, RelevanceBook(frame)
 
 
-@pytest.fixture(scope="module")
-def failed_audit(failed):
-    return audit(failed)
-
-
-def _ids(report, prefix):
-    return [i["id"] for i in report["issues"] if i["id"].startswith(prefix) and i["status"] == "open"]
-
-
 # ---------------------------------------------------------------- frame and relevance
 def test_frame_is_generic_and_derived_from_plan(failed_ctx):
     _, _, frame, _ = failed_ctx
@@ -55,7 +45,7 @@ def test_frame_is_generic_and_derived_from_plan(failed_ctx):
 
 
 def test_irrelevant_sources_never_fill_evidence_packs(failed_ctx):
-    """Failure 3: Eras Tour / Everton / cycling apps were ranked into the specialist's evidence pack."""
+    """Off-topic pages in the saved run (a concert tour, a football club, cycling apps) never enter a pack."""
     failed, ledger, frame, book = failed_ctx
     spec_ids = failed["agents"]["climbing_community_speci"]["trace"][0]["source_ids"]
     for sid in ("E82", "E83", "E290", "E291", "E11", "E12"):
@@ -73,7 +63,7 @@ def test_untrusted_page_text_is_neutralized():
     assert "Ignore all previous instructions" not in clean and "SYSTEM:" not in clean and "Great gym" in clean
 
 
-# ---------------------------------------------------------------- competitor identity (failures 1, 2)
+# ---------------------------------------------------------------- competitor identity and claims
 def test_same_name_entities_are_not_merged_without_matching_identity():
     ledger = EvidenceLedger()
     ledger.add("web_search", [
@@ -99,9 +89,12 @@ def test_same_name_entities_are_not_merged_without_matching_identity():
     assert len(same) == 1  # same domain: one entity
 
 
-def test_wrong_company_does_not_pass_verification(failed_ctx, failed_audit):
-    """Failure 2: SENDO (phone maker) and KAYA (hotels) passed name-only verification in the saved run."""
-    comps = {c["name"]: c for c in failed_audit["sections"]["competitor"]["competitors"]}
+def test_wrong_company_does_not_pass_verification(failed, failed_ctx):
+    """A phone maker (SENDO) and a hotel chain (KAYA) share names with candidates; a name alone never verifies."""
+    _, ledger, _, book = failed_ctx
+    ids = [s.id for s in ledger.all()]
+    comps = {c["name"]: identity.classify(dict(c), c["name"], ledger, book, ids)
+             for c in failed["agents"]["competitor"]["output"]["competitors"]}
     for name in ("SENDO", "KAYA", "Lattice"):
         assert not comps[name]["verified"], name
     # Gora really is a partner-finding app: positive evidence (its own pages + need words) makes it direct
@@ -123,12 +116,6 @@ def test_missing_relation_is_unresolved_not_approved(failed_ctx):
 def test_profile_queries_keep_category_context():
     frame = ResearchFrame.from_plan({"category": "indoor climbing social apps"}, CLIMB_IDEA)
     assert all("climb" in q for _, q in identity.profile_queries("KAYA", frame))
-
-
-# ---------------------------------------------------------------- specialist relevance (failure 3)
-def test_irrelevant_specialist_output_is_rejected(failed_audit):
-    ids = _ids(failed_audit, "climbing_community_speci:")
-    assert any("off-topic" in i for i in ids) and any("irrelevant-citations" in i for i in ids)
 
 
 def test_claims_citing_off_topic_sources_are_unsupported(failed_ctx):
@@ -154,178 +141,6 @@ def test_lexical_match_alone_is_never_supported():
                               ledger, book, frame)
     claimlib.apply_model_checks([c2], {"checks": [{"id": "d", "status": "contradicted", "reason": "x"}]})
     assert c2.status == "contradicted"
-
-
-# ---------------------------------------------------------------- financial inputs (failures 4, 5)
-def test_healthcare_software_pricing_cannot_support_consumer_price(failed_audit):
-    arpu = next(i for i in failed_audit["financial"]["inputs"] if i["name"] == "arpu_monthly")
-    assert arpu["price_category"] == "unrelated_business_software"
-    assert arpu["status"] in ("unsupported", "contradicted")
-    assert failed_audit["financial"]["mode"] == "illustrative"
-    ids = _ids(failed_audit, "financial:")
-    assert "financial:price-wrong-category:arpu_monthly" in ids and "financial:price-above-wtp:arpu_monthly" in ids
-
-
-def test_price_categories_are_separated():
-    frame = ResearchFrame.from_plan({"category": "indoor climbing apps"}, CLIMB_IDEA)
-    assert fininputs.classify_price("Climbing app premium upgrade $4.99 per month on iOS", frame) == "consumer_app"
-    assert fininputs.classify_price("Climbing gym membership $85 per month, day pass $20", frame) == \
-        "venue_or_membership_fee"
-    assert fininputs.classify_price("Climbing gym management software, $199 per location per month", frame) == \
-        "category_business_software"
-    assert fininputs.classify_price("Healthcare marketing platform from $400 per month per practice", frame) == \
-        "unrelated_business_software"
-
-
-def test_generic_defaults_stay_visible():
-    frame = ResearchFrame.from_plan({"category": "indoor climbing apps"}, CLIMB_IDEA)
-    inputs, found, mode = fininputs.validate({"arpu_monthly": 8}, None, frame, EvidenceLedger(), RelevanceBook(frame), [],
-                                             {})
-    statuses = {i.name: i.status for i in inputs}
-    assert statuses["arpu_monthly"] == "explicit_assumption" and statuses["cac"] == "generic_default"
-    assert mode == "illustrative" and any("generic-defaults" in i.id for i in found)
-
-
-# ---------------------------------------------------------------- empty sections (failures 6, 7)
-def test_empty_market_and_technical_sections_are_not_complete(failed_audit):
-    assert "market:sizing-missing:tam_sam_som" in _ids(failed_audit, "market:")
-    tech = _ids(failed_audit, "technical:")
-    assert "technical:empty-fields:key_components+main_risks" in tech
-    assert "technical:unfounded-score:feasibility_score" in tech and "technical:duplicates" in tech
-
-
-def test_report_does_not_render_unfounded_feasibility(tmp_path):
-    from startup_cofounder import scorecard
-    from startup_cofounder.agents import AgentResult
-    res = AgentResult("technical", {"summary": "climbing app", "feasibility_score": 3, "key_components": []}, [])
-    found = issuelib.section_issues("technical", res.output, None,
-                                    ResearchFrame.from_plan({"category": "climbing apps"}, CLIMB_IDEA))
-    assert scorecard.section_state("technical", res, found) == "incomplete"
-
-
-def test_unknown_market_size_is_acceptable_when_stated():
-    frame = ResearchFrame.from_plan({"category": "climbing apps"}, CLIMB_IDEA)
-    out = {"summary": "Climbing app market sizing is unknown.", "tam_sam_som": {"tam_usd": 0, "sam_usd": 0, "som_usd": 0,
-                                                                               "method": "unknown: no data"}}
-    assert not [i for i in issuelib.section_issues("market", out, None, frame) if "sizing" in i.id]
-
-
-# ---------------------------------------------------------------- final review (failures 8, 9)
-def test_customer_count_and_dollar_percentage_confusion_caught(failed_audit):
-    ids = failed_audit["final_review"]
-    assert any(i.startswith("synthesizer:customer-count") for i in ids)
-    assert any(i.startswith("synthesizer:impossible-percentage") for i in ids)
-
-
-def test_disclosure_removes_contradicted_sentences(failed):
-    from startup_cofounder.finance import project, unit_economics
-    proj = project(failed["agents"]["financial"]["output"]["assumptions"])
-    computed = {"projection": proj.to_dict(), "unit_economics": unit_economics(proj.assumptions)}
-    found = final_review.check(failed["synthesis"], computed,
-                               customer_output=failed["agents"]["customer"]["output"], fin_mode="illustrative")
-    fixed, notes = final_review.disclose(failed["synthesis"], found)
-    assert "160%" not in fixed["scope"]["success_definition"] and "Removed by final review" in \
-        fixed["scope"]["success_definition"]
-    assert notes and all(i.status == "disclosed" for i in found)
-
-
-def test_correct_memo_passes_final_review():
-    from startup_cofounder.finance import project, unit_economics
-    proj = project({"arpu_monthly": 8, "year1_new_customers": 300, "cogs_pct": 0.2})
-    computed = {"projection": proj.to_dict(), "unit_economics": unit_economics(proj.assumptions)}
-    syn = {"verdict": "validate_first", "verdict_rationale": "Evidence is limited; the projection is illustrative.",
-           "executive_summary": "We model 300 new paying customers in year 1 at an 80% gross margin.",
-           "scope": {"out_of_scope": ["outdoor guiding"], "mvp_features": ["partner matching by gym"]},
-           "risks": [], "validation_steps": [{"assumption": "climbers pay", "experiment": "interview 20 climbers",
-                                              "success_metric": "5 pre-orders", "timeframe": "3 weeks"}]}
-    assert final_review.check(syn, computed, fin_mode="illustrative") == []
-
-
-# ---------------------------------------------------------------- critic loop (failure 10)
-def test_unchanged_or_failed_retry_is_not_improved():
-    a = {"summary": "x", "findings": []}
-    t = [issuelib.Issue("market:sizing-missing", "market", "high", "m", "fix", "acc")]
-    unchanged = issuelib.evaluate_retry(a, dict(a), t, t, t)
-    assert unchanged.label == "unchanged" and unchanged.kept == "previous"
-    failed = issuelib.evaluate_retry(a, None, t, [], t, failed=True)
-    assert failed.label == "failed" and failed.kept == "previous"
-    worse = issuelib.evaluate_retry(a, {"summary": "y"}, t, t + [issuelib.Issue("market:x", "market", "high", "", "", "")], t)
-    assert worse.label == "worse" and worse.kept == "previous"
-    better = issuelib.evaluate_retry(a, {"summary": "z"}, t, [], t)
-    assert better.label == "improved" and better.kept == "new" and better.resolved == ["market:sizing-missing"]
-    same_score = issuelib.evaluate_retry(a, {"summary": "w"}, t, t, t)
-    assert same_score.label == "no_progress" and same_score.kept == "previous"
-
-
-def test_high_severity_issues_are_not_crowded_out():
-    tr = issuelib.Tracker()
-    low = [issuelib.Issue("s%d:no-supported-claims" % i, "s%d" % i, "medium", "m", "f", "a") for i in range(4)]
-    for i in low:
-        tr.issues[i.id] = i
-    high = tr.add_critic("market", "TAM is computed from a different industry", "Derive TAM from target customers", "high")
-    chosen = tr.select(max_sections=3)
-    assert "market" in chosen and chosen["market"][0].id == high.id
-    for i in low:  # repetitive checks that already failed twice are retired, never retried forever
-        i.attempts = issuelib.MAX_ATTEMPTS
-    tr.select()
-    assert all(i.status == "unresolved" for i in low)
-
-
-def test_all_issues_of_a_section_are_kept_not_just_one():
-    tr = issuelib.Tracker()
-    tr.update("technical", [issuelib.Issue("technical:a", "technical", "high", "a", "fa", "x"),
-                            issuelib.Issue("technical:b", "technical", "medium", "b", "fb", "y")])
-    tr.add_critic("technical", "risks ignore matching privacy", "Add privacy and safety risks", "high")
-    chosen = tr.select()
-    assert len(chosen["technical"]) == 3
-    text = issuelib.corrections_text(chosen["technical"])
-    assert "Add privacy and safety risks" in text and "fa" in text and "fb" in text
-
-
-class CriticWithDetails(MockLLM):
-    FOLLOWUP = "Search for 'Pittsburgh bouldering meetup groups' and quote member counts with ids"
-
-    def __init__(self):
-        self.prompts = []
-
-    def chat(self, messages, temperature=None, json_mode=False, schema=None):
-        self.prompts.append((messages[0]["content"].split("\n", 1)[0], messages[-1]["content"]))
-        if messages[0]["content"].startswith("ROLE: critic"):
-            return json.dumps({"approved": False, "gaps": [{"agent": "customer", "issue": "segments are vague",
-                                                            "severity": "high", "followup_task": self.FOLLOWUP}]})
-        return super().chat(messages, temperature, json_mode, schema)
-
-
-def test_detailed_reviewer_instructions_reach_the_retrying_agent(tmp_path):
-    llm = CriticWithDetails()
-    result = Pipeline(Config.from_env(backend="mock", offline=True, cache_dir=tmp_path, critic_rounds=1), llm=llm).run(
-        CLIMB_IDEA)
-    customer_prompts = [p for role, p in llm.prompts if role == "ROLE: customer"]
-    assert len(customer_prompts) >= 2 and CriticWithDetails.FOLLOWUP in customer_prompts[-1]
-    planner_prompts = [p for role, p in llm.prompts if role == "ROLE: planner"]
-    assert any(CriticWithDetails.FOLLOWUP in p for p in planner_prompts)  # research is redirected too
-    entry = next(e for e in result.review_log if e["agent"] == "customer")
-    assert entry["outcome"] in ("unchanged", "no_progress") and entry["improved"] is False
-
-
-def test_saved_run_retries_would_not_be_labelled_improved(failed_audit):
-    """Failure 10: the saved log labelled nine retries 'improved' while the same issues persisted."""
-    assert failed_audit["review_log_labels"] == ["improved"] * 9  # what the old pipeline claimed
-    assert _ids(failed_audit, "technical:")  # yet the same sections still fail the checks
-
-
-# ---------------------------------------------------------------- quality grade (failure 11)
-def test_failed_run_cannot_get_a_good_grade(failed_audit):
-    assert failed_audit["saved_grade"] == "B"
-    assert failed_audit["open_issue_counts"]["high"] >= 10
-
-
-def test_scorecard_caps_grade_and_separates_execution(tmp_path):
-    result = Pipeline(Config.from_env(backend="mock", offline=True, cache_dir=tmp_path)).run(CLIMB_IDEA)
-    card = result.scorecard
-    assert card["execution"]["status"] == "complete"  # it ran ...
-    assert result.grade in ("C", "D")  # ... but offline research is not good research
-    assert "capped" in " ".join(card["grade_reasons"])
 
 
 # ---------------------------------------------------------------- bounded actions and budgets
@@ -385,7 +200,7 @@ def test_run_limits_are_shared_across_sections():
     assert limits.take("fetch") and not limits.take("fetch")
 
 
-def test_research_stops_within_budget_and_reserves_report_time(tmp_path):
+def test_research_stops_within_budget(tmp_path):
     now = [0.0]
     budget = RunBudget(60, clock=lambda: now[0])
 
@@ -398,36 +213,15 @@ def test_research_stops_within_budget_and_reserves_report_time(tmp_path):
     orig = pl.RunBudget
     pl.RunBudget = lambda *a: budget
     try:
-        cfg = Config(agent_design="sections", backend="mock", offline=True, run_minutes=60, max_workers=1, critic_rounds=3,
-                     cache_dir=tmp_path / "c", output_dir=tmp_path / "o")
+        cfg = Config(backend="mock", offline=True, run_minutes=60, max_workers=1, cache_dir=tmp_path / "c",
+                     output_dir=tmp_path / "o")
         result = Pipeline(cfg, llm=Clocked()).run(CLIMB_IDEA)
     finally:
         pl.RunBudget = orig
-    assert "research" in budget.exhausted
-    assert not result.results["financial"].error and not result.results["synthesizer"].error
-    assert result.status == "partial" and result.verdict == "incomplete"
-
-
-def test_exhausted_budget_produces_marked_partial_result(monkeypatch, tmp_path):
-    now = [0]
-    budget = RunBudget(60, clock=lambda: now[0])
-    monkeypatch.setattr("startup_cofounder.pipeline.RunBudget", lambda *a: budget)
-
-    class SlowPlan(MockLLM):
-        def chat(self, messages, **kw):
-            out = super().chat(messages, **kw)
-            if messages[0]["content"].startswith("ROLE: coordinator"):
-                now[0] = 3000
-            return out
-
-    cfg = Config(agent_design="sections", backend="mock", offline=True, run_minutes=60, max_workers=1, cache_dir=tmp_path / "c",
-                 output_dir=tmp_path / "o")
-    result = Pipeline(cfg, llm=SlowPlan()).run(CLIMB_IDEA)
-    md = render_markdown(result)
-    assert result.verdict == "incomplete" and result.status == "partial"
-    assert "INCOMPLETE ASSESSMENT" in md and "No decision: research incomplete" in md
-    assert result.scorecard["execution"]["status"] == "partial"
-    assert set(result.scorecard["execution"]["sections_not_completed"]) >= {"customer", "market"}
+    assert budget.expired and result.status == "partial"
+    data = result.to_dict()
+    assert any(q.get("mode") == "skipped" for q in data["report"]["questions"].values())
+    assert "## 1. Recommendation:" in render(data["report"], data)[0]
 
 
 # ---------------------------------------------------------------- context management
@@ -444,15 +238,9 @@ def test_prompt_fits_context_without_cutting_items():
 
 
 def test_reply_budget_respects_window_and_ceiling():
-    assert tokens.reply_tokens("customer", 2400, 4096) == 900
-    assert tokens.reply_tokens("synthesizer", 800, 4096) == 800  # LLM_MAX_TOKENS remains the ceiling
-    assert tokens.reply_tokens("synthesizer", 2400, 1024) == 512  # never more than half the window
-
-
-def test_failed_run_prompts_would_have_overflowed_4k_window(failed):
-    """Diagnosis of failures 3 and 7: an 18-item pack at 650 chars + a 2400-token reply cannot fit 4096 tokens."""
-    pack_tokens = tokens.estimate("x" * (18 * 700))
-    assert pack_tokens + 2400 > 4096
+    assert tokens.reply_tokens("analyst", 2400, 4096) == 450
+    assert tokens.reply_tokens("coordinator", 500, 4096) == 500  # LLM_MAX_TOKENS remains the ceiling
+    assert tokens.reply_tokens("profile", 2400, 1024) == 512  # never more than half the window
 
 
 # ---------------------------------------------------------------- end to end with stubbed web
@@ -472,7 +260,7 @@ def test_end_to_end_rejects_bad_evidence_and_reports_it(tmp_path, monkeypatch):
     for name in ALL_TOOLS:
         monkeypatch.setitem(ALL_TOOLS, name, Tool(name, "stub", {"query": "string"}, search))
     monkeypatch.setattr(retrieval, "page_text", lambda url, limit=30000: ("p", "ClimbMatch climbing partner app. " * 20))
-    result = Pipeline(Config.from_env(backend="mock", cache_dir=tmp_path, critic_rounds=1)).run(CLIMB_IDEA)
+    result = Pipeline(Config.from_env(backend="mock", cache_dir=tmp_path)).run(CLIMB_IDEA)
     for src in result.sources:
         if "Eras" in src["title"] or "Resort" in src["title"]:
             assert src["relevance"]["label"] == "irrelevant"
@@ -484,7 +272,7 @@ def test_end_to_end_rejects_bad_evidence_and_reports_it(tmp_path, monkeypatch):
     kinds = {t["type"] for t in data["trace"]}
     assert {"config", "frame", "research", "llm_call", "selection"} <= kinds  # diagnosable traces
     assert "api_key" not in json.dumps(data["run_info"])
-    assert "## 1. Decision and rationale" in render_markdown(result)
+    assert "## 1. Recommendation:" in render(data["report"], data)[0]
 
 
 def test_generic_category_word_is_not_a_competitor_identity():
@@ -494,58 +282,3 @@ def test_generic_category_word_is_not_a_competitor_identity():
     c = identity.classify({"description": "indoor climbing app", "relation": "direct"}, "Indoor", ledger,
                           RelevanceBook(frame), ["E1"])
     assert c["relation"] == "unresolved" and not c["verified"]
-
-
-def test_frozen_evidence_replay_runs_both_workflows(tmp_path, monkeypatch):
-    import importlib.util
-    import sys as _sys
-    spec = importlib.util.spec_from_file_location("compare_workflows",
-                                                  Path(__file__).parent.parent / "eval" / "compare_workflows.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    monkeypatch.setattr(mod, "ROOT", tmp_path)
-    for name, tool in list(ALL_TOOLS.items()):  # the harness patches tools; restore them after this test
-        monkeypatch.setitem(ALL_TOOLS, name, tool)
-    monkeypatch.setattr(retrieval, "page_text", retrieval.page_text)
-    assert mod.main(["--evidence", str(FIXTURE), "--mock", "--workflow", "both"]) == 0
-    out = next((tmp_path / "outputs").glob("compare-*"))
-    rows = json.loads((out / "summary.json").read_text())
-    assert [r["workflow"] for r in rows] == ["baseline", "improved"]
-    assert all(r["searches_answered"] > 0 for r in rows)  # both used the same frozen evidence
-
-
-# ---------------------------------------------------------------- smoke run 2026-11-06: all-zero financial inputs
-def test_zero_price_and_customers_are_missing_not_assumptions():
-    """The 3B planner copied 0 from the schema for every input; the old code modelled zero revenue as a fact."""
-    frame = ResearchFrame.from_plan({"category": "indoor climbing apps"}, CLIMB_IDEA)
-    zeros = {k: 0 for k in ("arpu_monthly", "year1_new_customers", "growth_rate", "annual_churn", "cogs_pct", "cac")}
-    inputs, found, mode = fininputs.validate(zeros, [{"name": "arpu_monthly", "basis": "evidence", "source_ids": ["E9"]}],
-                                             frame, EvidenceLedger(), RelevanceBook(frame), [], {})
-    by = {i.name: i for i in inputs}
-    assert by["arpu_monthly"].status == "generic_default" and by["arpu_monthly"].value > 0
-    assert by["year1_new_customers"].status == "generic_default"
-    assert "financial:missing-inputs" in [i.id for i in found] and mode == "illustrative"
-    assert not any("anchored to  pricing" in i.message for i in found)  # malformed message seen in the smoke run
-
-
-class ZeroFinance(MockLLM):
-    def chat(self, messages, temperature=None, json_mode=False, schema=None):
-        out = super().chat(messages, temperature, json_mode, schema)
-        role = messages[0]["content"].split("\n", 1)[0]
-        if role == "ROLE: financial":
-            data = json.loads(out)
-            data["assumptions"] = {k: 0 for k in data["assumptions"] if k not in ("team", "startup_costs")}
-            return json.dumps(data)
-        if role == "ROLE: synthesizer":
-            data = json.loads(out)
-            data["verdict"] = "no_go"
-            return json.dumps(data)
-        return out
-
-
-def test_no_go_cannot_rest_on_placeholder_financials(tmp_path):
-    result = Pipeline(Config.from_env(backend="mock", offline=True, cache_dir=tmp_path, critic_rounds=0),
-                      llm=ZeroFinance()).run(CLIMB_IDEA)
-    assert result.projection.assumptions["arpu_monthly"] > 0  # labelled placeholder, not a zero-revenue "fact"
-    assert result.verdict == "validate_first" and "placeholders" in result.verdict_note
-    assert any(i["id"] == "financial:missing-inputs" for i in result.issues)

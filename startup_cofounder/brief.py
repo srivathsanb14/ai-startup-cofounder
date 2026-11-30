@@ -206,8 +206,19 @@ def build_brief(idea: str, raw: Optional[dict], plan: Optional[dict] = None) -> 
     payer = str(raw.get("payer") or "").lower()
     if payer not in ("consumer", "business"):
         payer = "business" if BUSINESS_RX.search(fields["target_customer"]) else guess_payer(idea)
-    exclusions = [_clean(x) for x in raw.get("exclusions") or [] if _clean(x)]
-    exclusions += [m.group(1).strip() for m in EXCLUDE_RX.finditer(idea) if m.group(1).strip() not in exclusions]
+    # Exclusions come from the founder's own negations. A planner-proposed exclusion is kept only when its words are
+    # all in a negated phrase of the founder's text; otherwise it is the planner narrowing the idea, so it is dropped.
+    stated = [m.group(1).strip() for m in EXCLUDE_RX.finditer(idea)]
+    stated_terms = set().union(*(terms(x) for x in stated)) if stated else set()
+    exclusions = []
+    for x in (_clean(x) for x in raw.get("exclusions") or []):
+        if not x:
+            continue
+        if terms(x) and terms(x) <= stated_terms:
+            exclusions.append(x)
+        else:
+            flags.append("planner proposed exclusion '%s' that the founder did not state; ignored" % x)
+    exclusions += [x for x in stated if x not in exclusions]
     constraints = [_clean(x) for x in raw.get("constraints") or [] if _clean(x)]
     model = _clean(raw.get("business_model"))
     if model and _added_shift_terms(model, idea):

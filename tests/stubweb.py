@@ -96,7 +96,7 @@ class ScriptedSmallModel(MockLLM):
                                "problem": "building weekly staff rosters without spreadsheets",
                                "search_keywords": ["coffee shop scheduling", "barista roster"], "geography": "Austin",
                                "payer": "business", "customer_type": "independent coffee shop owners",
-                               "tasks": {}, "extra_specialists": []})
+                               "tasks": {}})
         if role == "analyst":
             items = re.findall(r"\[(E\d+)\] (.+)\n\s+url: (.+)\n\s+(.+)", user)
             findings = []

@@ -11,42 +11,19 @@ from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from .evidence import EvidenceLedger
-from .passages import PassageIndex, bm25, rank
+from .passages import PassageIndex, bm25
 from .tools import ALL_TOOLS, get_tools
 from .tools.search import page_text
 
-# (tool, template). {category} and {problem} come from the coordinator.
-SECTION_QUERIES: Dict[str, List[Tuple[str, str]]] = {
-    "customer": [("web_search", "{problem} problems complaints"), ("web_search", "who uses {category} and why"),
-                 ("hn_search", "{category}"), ("news_search", "{category} customer survey")],
-    "competitor": [("web_search", "alternatives to {category}"), ("web_search", "best {category} companies"),
-                   ("web_search", "top {category} startups competitors"), ("news_search", "{category} competitors"),
-                   ("wikipedia", "{category}")],
-    "market": [("web_search", "{category} market size"), ("web_search", "{category} industry report CAGR forecast"),
-               ("news_search", "{category} market growth"), ("wikipedia", "{category} industry")],
-    "technical": [("web_search", "how to build {category} architecture technology stack"),
-                  ("hn_search", "building {category}"), ("wikipedia", "{category}"),
-                  ("web_search", "{category} API infrastructure cost")],
-    "financial": [("web_search", "{category} pricing plans per month"),
-                  ("web_search", "{category} customer acquisition cost benchmark"),
-                  ("web_search", "site:crunchbase.com {category} funding"),
-                  ("web_search", "site:glassdoor.com {category} engineer salary"),
-                  ("news_search", "{category} pricing"),
-                  ("news_search", "{category} startup raises funding")],
-}
-
-# Second-pass queries used when the review loop finds a section too thin.
-FOLLOWUP_QUERIES: Dict[str, List[Tuple[str, str]]] = {
-    "customer": [("web_search", "{problem} reddit"), ("news_search", "{problem}"), ("hn_search", "{problem}")],
-    "competitor": [("web_search", "{category} competitors comparison"), ("web_search", "{category} vs"),
-                   ("news_search", "top {category} companies funding"),
-                   ("web_search", "site:crunchbase.com {category} competitors")],
-    "market": [("web_search", "{category} TAM total addressable market"),
-               ("news_search", "{category} market forecast billion"), ("web_search", "{category} statistics")],
-    "technical": [("web_search", "{category} open source"), ("hn_search", "{category} technical challenges")],
-    "financial": [("web_search", "site:glassdoor.com software engineer salary"),
-                  ("web_search", "site:crunchbase.com {category} seed series A")],
-}
+# (tool, template) seed searches for the competitor agent. {category} comes from the coordinator.
+COMPETITOR_QUERIES: List[Tuple[str, str]] = [
+    ("web_search", "alternatives to {category}"), ("web_search", "best {category} companies"),
+    ("web_search", "top {category} startups competitors"), ("news_search", "{category} competitors"),
+    ("wikipedia", "{category}")]
+# Second-pass seeds when an earlier pass found too little.
+COMPETITOR_FOLLOWUP: List[Tuple[str, str]] = [
+    ("web_search", "{category} competitors comparison"), ("web_search", "{category} vs"),
+    ("news_search", "top {category} companies funding"), ("web_search", "site:crunchbase.com {category} competitors")]
 
 
 @dataclass(frozen=True)
@@ -60,18 +37,10 @@ def fill(template: str, category: str, problem: str) -> str:
     return " ".join(template.replace("{category}", category).replace("{problem}", problem).split())
 
 
-def build_queries(sections: Sequence[str], category: str, problem: str, extras: Optional[Dict[str, str]] = None,
-                  followup: bool = False) -> List[Query]:
-    """Queries for each section; `extras` maps an extra-specialist role to its focus topic."""
-    table = FOLLOWUP_QUERIES if followup else SECTION_QUERIES
-    queries = [Query(s, tool, fill(t, category, problem)) for s in sections for tool, t in table.get(s, [])]
-    for role, focus in (extras or {}).items():
-        if sections and role not in sections:
-            continue
-        queries += [Query(role, "web_search", fill("{category} %s" % focus, category, problem)),
-                    Query(role, "news_search", fill("{category} %s" % focus, category, problem)),
-                    Query(role, "wikipedia", focus)]
-    return queries
+def build_queries(category: str, problem: str, followup: bool = False) -> List[Query]:
+    """Seed searches for the competitor agent (follow-up templates on a second pass)."""
+    table = COMPETITOR_FOLLOWUP if followup else COMPETITOR_QUERIES
+    return [Query("competitor", tool, fill(t, category, problem)) for tool, t in table]
 
 
 def run_queries(queries: Sequence[Query], ledger: EvidenceLedger, workers: int = 8,
@@ -108,32 +77,6 @@ def run_queries(queries: Sequence[Query], ledger: EvidenceLedger, workers: int =
 
 def _fetchable(url: str) -> bool:
     return url.startswith("http") and "news.google.com" not in url and not url.lower().endswith((".pdf", ".zip"))
-
-
-def fetch_pages(ids_by_section: Dict[str, List[str]], ledger: EvidenceLedger, index: PassageIndex,
-                per_section: int = 3, workers: int = 6) -> int:
-    """Download the top pages per section in full and index their passages. Returns pages indexed."""
-    urls: List[str] = []
-    for ids in ids_by_section.values():
-        taken = 0
-        for sid in ids:
-            src = ledger.get(sid)
-            if src and _fetchable(src.url) and src.url not in urls and src.url not in index.docs:
-                urls.append(src.url)
-                taken += 1
-                if taken >= per_section:
-                    break
-
-    def one(url: str) -> int:
-        try:
-            title, text = page_text(url)
-            return 1 if text and index.add(url, title, text) else 0
-        except Exception:
-            return 0  # one dead link must not matter
-
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        return sum(pool.map(one, urls))
-
 
 def fetch_url(url: str, index: PassageIndex) -> bool:
     """Download one page and index its passages. Callers validate the URL first (research.validate_action)."""
@@ -212,11 +155,3 @@ def select_evidence(question: str, ids: Sequence[str], ledger: EvidenceLedger, i
 def format_source(s, chars: int = 650) -> str:
     from .relevance import neutralize
     return "[%s] %s\n    url: %s\n    %s" % (s.id, neutralize(s.title), s.url, neutralize(s.snippet[:chars]))
-
-
-def evidence_pack(question: str, ids: Sequence[str], ledger: EvidenceLedger, index: PassageIndex,
-                  n_snippets: int = 10, n_passages: int = 8, passage_chars: int = 650, book=None) -> Tuple[str, List[str]]:
-    """Formatted evidence for a prompt (kept for callers that do not do token fitting themselves)."""
-    chosen, _ = select_evidence(question, ids, ledger, index, book, n_snippets, n_passages)
-    lines = [format_source(s, passage_chars) for s in chosen]
-    return ("\n".join(lines) if lines else "(no evidence could be retrieved)"), [s.id for s in chosen]

@@ -7,17 +7,6 @@ from ..evidence import Finding
 
 
 @dataclass
-class AgentSpec:
-    """A research role: who it is (mission) and what it must return (schema text shown to the model)."""
-
-    role: str
-    mission: str
-    schema: str
-    extra_task: str = ""  # research questions for coordinator-created specialists
-    focus: str = ""  # topic of a coordinator-created specialist
-
-
-@dataclass
 class AgentResult:
     role: str
     output: Dict[str, Any]

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass, field
-from typing import Dict, List, Optional, Sequence
+from typing import List, Sequence
 
 from . import archetypes
 from .relevance import GENERIC, terms
@@ -150,7 +150,7 @@ def catalog(brief, competitors: Sequence[str] = ()) -> List[Question]:
                           extract="concrete risks and the controls used for them; legal requirements only if stated",
                           off_category_ok=True, keywords=_kw("safety privacy block report location data moderation"),
                           must=SAFETY))
-    # Archetype-specific splits (Ach: different businesses need different research).
+    # Archetype-specific splits: different businesses need different research.
     arch = getattr(brief, "archetype", "") or archetypes.classify(
         " ".join([brief.founder_statement, brief.product, brief.business_model]),
         payer=brief.payer, business_model=brief.business_model)

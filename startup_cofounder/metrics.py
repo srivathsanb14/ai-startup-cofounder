@@ -1,11 +1,11 @@
-"""Run-time and token metrics for Ach check-in questions: how many tokens, how long, which model(s).
+"""Run-time and token metrics: how many tokens, how long, which model(s).
 
 Built from OpenAICompatLLM.stats (estimates + optional server usage) and wall-clock elapsed time.
 GPU residency is not measured inside the Python process; see scripts/bench_models.py for lab GPUs.
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Mapping, Optional
 
 
 def _sum_field(llm: Mapping[str, Mapping[str, Any]], field: str) -> float:

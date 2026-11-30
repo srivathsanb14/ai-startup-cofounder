@@ -22,9 +22,10 @@ import re
 from typing import Callable, Dict, List, Optional, Sequence
 
 from . import claims as claimlib
-from . import retrieval, substance, tokens, validators
+from . import retrieval, tokens, validators
 from .claims import is_question
-from .questions import Question, question_relevance
+from .identity import mentions_product
+from .questions import MONEY, Question, question_relevance
 from .relevance import neutralize, terms
 
 ANALYST_SCHEMA = {"type": "object", "properties": {
@@ -218,7 +219,7 @@ class Analyst:
             if q.must and not re.search(q.must, text, re.I):
                 c["role"] = "off_question"
                 notes.append("%s does not address this question (%s); not used" % (c["id"], q.topic))
-            named = substance.mentions_product(text, products) or [n for tok, n in tokens.items()
+            named = mentions_product(text, products) or [n for tok, n in tokens.items()
                                                                     if re.search(r"\b%s" % tok, text, re.I)
                                                                     and re.search(r"\b%s" % tok.capitalize(), text)]
             if q.topic == "customer" and named and not (terms(text) & terms(self.brief.target_customer)):
@@ -234,6 +235,17 @@ class Analyst:
             if q.local and frame.geo_terms and not (frame.geo_terms <= terms(text + " " + c.get("passage", ""))):
                 c["role"] = "broader_context"
                 notes.append("%s is not about %s; kept as context only" % (c["id"], frame.geography))
+            if c["role"] == "finding" and q.must == MONEY and c.get("kind") == "fact":
+                # A claim about paying must cite text that mentions money: a claim that people "will pay" whose source
+                # never mentions money is the model's reading, not evidence. (Money words are a reliable signal; other
+                # topics' keyword lists are too narrow to require in the source.)
+                cited = c.get("passage") or " ".join(srcs[x]["snippet"] or "" for x in c.get("source_ids") or []
+                                                     if x in srcs)
+                if cited.strip() and not re.search(q.must, cited, re.I):
+                    c["role"] = "not_in_source"
+                    c["status"] = "unsupported"
+                    notes.append("%s says something about %s that its cited text does not mention; not used"
+                                 % (c["id"], q.topic))
             if c.get("kind") == "estimate" and c["status"] != "unsupported":
                 c["status"] = "explicit_assumption"
             out_findings.append(c)

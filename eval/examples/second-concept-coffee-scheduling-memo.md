@@ -4,7 +4,7 @@
 
 **The founder's idea (verbatim):** A scheduling app for independent coffee shops in Austin that helps owners build weekly staff rosters without spreadsheets. It is not a payroll system.
 
-Read as: *scheduling app* for **independent coffee shops** in Austin; stage: **idea**; paying customer: **businesses**.
+Read as: *scheduling app* for **independent coffee shops** in Austin; stage: **idea**; paying customer: **businesses**; archetype: **B2B / SaaS subscription**.
 > Interpretation check: planner restated product with 'marketplace', which the founder did not say; kept the founder's wording.
 > Interpretation check: planner proposed business model 'subscription marketplace commission' that the founder did not state; left open.
 > Out of scope (founder): payroll system.
@@ -45,21 +45,21 @@ Read as: *scheduling app* for **independent coffee shops** in Austin; stage: **i
 - **Online forums and community groups** (substitute); price: free.
 
 *What users of the alternatives dislike:*
-- The shift swap feature keeps crashing and I wish it handled availability better for part-time baristas. [[3]](https://apps.apple.com/us/app/shiftbrew/id1)
+- Not found in the evidence: specific complaints or unmet needs of current users, with the product name.
 - **So what:** see key finding 3 (free alternatives set the price anchor).
 
 ## 4. Market opportunity and distribution
 
-- Counted in Austin: about 320 shops [[4]](https://www.austinchronicle.test/food/coffee-2026).
+- Counted in Austin: about 320 shops [[3]](https://www.austinchronicle.test/food/coffee-2026).
 - Break-even in the base scenario needs 1.6% of that count as active users.
 
 *Where to reach them first:*
-- A monthly meetup group for independent coffee shop owners in Austin to share hiring and staffing tips. [[5]](https://www.meetup.com/austin-coffee-owners/)
+- A monthly meetup group for independent coffee shop owners in Austin to share hiring and staffing tips. [[4]](https://www.meetup.com/austin-coffee-owners/)
 
 ## 5. Product feasibility and business economics
 
 *Feasibility:*
-- A shift scheduling backend needs a database of availability, a calendar API and push notification service; open source libraries handle recurring shifts. [[6]](https://devblog.test/shift-api)
+- A shift scheduling backend needs a database of availability, a calendar API and push notification service; open source libraries handle recurring shifts. [[5]](https://devblog.test/shift-api)
 
 *Economics (deterministic; assumptions and sources in Appendix D):* price $39/month per paying account (competitor price); contribution $35 per paying account per month after fees and variable costs.
 
@@ -71,6 +71,7 @@ Read as: *scheduling app* for **independent coffee shops** in Austin; stage: **i
 
 - Price is borrowed from competitors, not observed willingness to pay; break-even volumes are only as good as this price.
 - Free alternative(s) exist (RosterPal, Online forums and community groups): the paid tier must offer something the free option does not.
+- SaaS defaults (ARPU, churn, CAC) are heuristics until competitor and Glassdoor/Crunchbase evidence lands.
 - No multi-year projection is shown (price and reachable-market inputs are not evidence-based).
 
 ## 6. Most consequential risks
@@ -111,7 +112,7 @@ Read as: *scheduling app* for **independent coffee shops** in Austin; stage: **i
 - If it passes: a business will pay: confirm price and the buyer's budget owner. If it fails: no commitment: try a lower price, a different buyer, or a different job.
 - Next step: convert pilots to paid accounts and measure usage
 
-**Next 30 days:** run Experiment 1 first; start Experiment 2 only if it passes; do not build beyond a clickable prototype or a manual pilot before both pass. Experiment budget: about $600 (solo founder, bootstrapped scenario).
+**Next 30 days:** run Experiment 1 first; start Experiment 2 only if it passes; do not build beyond a clickable prototype or a manual pilot before the first two pass. Experiment budget: about $600 (solo founder, bootstrapped scenario).
 
 ---
 
@@ -119,7 +120,6 @@ Read as: *scheduling app* for **independent coffee shops** in Austin; stage: **i
 
 1. [How do you schedule baristas? : r/barista](https://www.reddit.com/r/barista/comments/a1/schedule) (E3)
 2. [Scheduling staff at a small coffee shop - forum](https://forum.coffeeowners.test/t/42) (E1)
-3. [ShiftBrew reviews - App Store](https://apps.apple.com/us/app/shiftbrew/id1) (E7)
-4. [Austin coffee scene report](https://www.austinchronicle.test/food/coffee-2026) (E5)
-5. [Austin Independent Coffee Owners Meetup](https://www.meetup.com/austin-coffee-owners/) (E8)
-6. [Building a shift scheduling backend with a calendar API](https://devblog.test/shift-api) (E10)
+3. [Austin coffee scene report](https://www.austinchronicle.test/food/coffee-2026) (E5)
+4. [Austin Independent Coffee Owners Meetup](https://www.meetup.com/austin-coffee-owners/) (E8)
+5. [Building a shift scheduling backend with a calendar API](https://devblog.test/shift-api) (E10)

@@ -8,9 +8,9 @@ from startup_cofounder.config import Config
 from startup_cofounder.evidence import EvidenceLedger
 from startup_cofounder.extract import Extractor
 from startup_cofounder.llm import MockLLM, OpenAICompatLLM
-from startup_cofounder.passages import PassageIndex, bm25, chunk, rank
+from startup_cofounder.passages import bm25, chunk, rank
 from startup_cofounder.pipeline import Pipeline
-from startup_cofounder.report import render_markdown
+from startup_cofounder.render import render
 from startup_cofounder.tools import ALL_TOOLS, Tool, ToolResult
 
 IDEA = "A video calling app for remote teams"
@@ -28,16 +28,6 @@ def test_chunk_and_rank_find_the_relevant_passage():
     best = rank("lyft price per ride", chunks + ["dogs and cats and birds " * 10], lambda x: x, 1)[0]
     assert "Lyft" in best
     assert bm25("anything", []) == []
-
-
-def test_pack_registers_cited_passages_in_ledger():
-    ledger, index = EvidenceLedger(), PassageIndex()
-    ledger.add("web_search", [{"title": "Zoom pricing", "url": "http://zoom.test/p", "snippet": "plans"}])
-    index.add("http://zoom.test/p", "Zoom pricing", "The Pro plan costs 15.99 dollars per month per host. " * 20)
-    pack, ids = retrieval.evidence_pack("zoom pro plan price", ["E1"], ledger, index, n_passages=2)
-    assert "E1" in ids and len(ids) >= 2 and "15.99" in pack
-    excerpt = ledger.get(ids[1])
-    assert excerpt.url.startswith("http://zoom.test/p#p") and excerpt.tool == "passage"
 
 
 # ---------------------------------------------------------------- retrieval
@@ -64,32 +54,11 @@ def test_disabled_search_is_replaced_by_news(monkeypatch):
     assert calls == [] and out["customer"]
 
 
-def test_build_queries_fill_templates_and_extras():
-    qs = retrieval.build_queries(["competitor", "regulatory"], "meal kits", "cooking is slow",
-                                 extras={"regulatory": "food safety"})
-    texts = [q.text for q in qs]
-    assert "alternatives to meal kits" in texts and "meal kits food safety" in texts
-    assert not any("{" in t for t in texts)
-    follow = retrieval.build_queries(["market"], "meal kits", "x", followup=True)
-    assert any("TAM" in q.text for q in follow)
-
-
-def test_fetch_pages_skips_unfetchable_and_survives_errors(monkeypatch):
-    ledger, index = EvidenceLedger(), PassageIndex()
-    ids = [s.id for s in ledger.add("web_search", [
-        {"title": "g", "url": "https://news.google.com/rss/articles/abc", "snippet": ""},
-        {"title": "p", "url": "http://x.test/report.pdf", "snippet": ""},
-        {"title": "ok", "url": "http://x.test/ok", "snippet": ""},
-        {"title": "dead", "url": "http://x.test/dead", "snippet": ""}])]
-
-    def fake(url, limit=30000):
-        if "dead" in url:
-            raise RuntimeError("404")
-        return "T", "A long enough paragraph about pricing and plans for teams. " * 10
-
-    monkeypatch.setattr(retrieval, "page_text", fake)
-    assert retrieval.fetch_pages({"s": ids}, ledger, index) == 1
-    assert list(index.docs) == ["http://x.test/ok"]
+def test_build_queries_fill_templates():
+    texts = [q.text for q in retrieval.build_queries("meal kits", "cooking is slow")]
+    assert "alternatives to meal kits" in texts and not any("{" in t for t in texts)
+    follow = retrieval.build_queries("meal kits", "x", followup=True)
+    assert any("comparison" in q.text for q in follow) and all(q.section == "competitor" for q in follow)
 
 
 # ---------------------------------------------------------------- competitors
@@ -100,12 +69,6 @@ def test_rank_candidates_orders_by_mentions_and_drops_hallucinations():
     assert competitors.rank_candidates(raw, corpus, skip=["Lyft"]) == ["Uber"]
     assert competitors.rank_candidates([{"name": "Anything"}], "", allow_unseen=True) == ["Anything"]
     assert competitors.rank_candidates(None, corpus) == []
-
-
-def test_merge_competitors_dedupes_and_prefers_verified():
-    merged = competitors.merge_competitors([{"name": "Acme Inc", "verified": False}],
-                                           [{"name": "acme", "verified": True}, {"name": "Beta", "verified": True}])
-    assert [c["name"] for c in merged] == ["Beta", "Acme Inc"]
 
 
 # ---------------------------------------------------------------- checkpoint / extractor / llm
@@ -133,7 +96,7 @@ class Scripted:
 
 def test_extractor_repairs_unwraps_and_reports_errors():
     ok = Extractor(Scripted(["nonsense", '{"final": {"a": 1}}']))
-    assert ok.run("r", "sys", "user", schemas.CUSTOMER) == ({"a": 1}, None)
+    assert ok.run("r", "sys", "user", schemas.CANDIDATES) == ({"a": 1}, None)
     bad = Extractor(Scripted(["x", "y", "z"]))
     assert bad.run("r", "s", "u") == (None, "model never returned valid JSON")
     down = Extractor(Scripted([RuntimeError("server down")]))
@@ -176,14 +139,18 @@ def test_fast_model_selection():
 
 
 # ---------------------------------------------------------------- pipeline
+def _memo(result):
+    data = result.to_dict()
+    return render(data["report"], data)
+
+
 def test_end_to_end_mock_offline(tmp_path):
     result = Pipeline(_config(tmp_path, offline=True)).run(IDEA)
     assert not any(r.error for r in result.results.values())
     assert len(result.results["competitor"].output["competitors"]) >= 3
-    assert result.extra_roles == ["regulatory"]
-    md = render_markdown(result)  # main report = founder decision memo (report-v3)
-    for heading in ("## 1. Decision and rationale", "## 3. Competition and reason to switch",
-                    "## 6. Business model and economics", "## 7. Prioritized validation plan"):
+    md, _ = _memo(result)
+    for heading in ("## 1. Recommendation:", "## 3. Competitive landscape and differentiation",
+                    "## 5. Product feasibility and business economics", "## 7. Validation experiments and next steps"):
         assert heading in md
     assert not any("failed" in w for w in result.warnings)
     # no web evidence offline, so nothing may be presented as a sourced fact
@@ -196,7 +163,7 @@ def stub_web(monkeypatch):
     titles = ["Zoomly video calls review", "Meetio pricing plans compared", "Callrix alternatives guide",
               "Talkify features for remote teams"]
 
-    # Each stub page says what the product is (video calling): since the reliability rework a competitor needs
+    # Each stub page says what the product is (video calling): a competitor needs
     # positive evidence of being in the product category, not just a name that appears somewhere.
     def search(query):
         return ToolResult(sources=[{"title": t, "url": "http://web.test/%s" % t.split()[0].lower(),
@@ -216,7 +183,6 @@ def test_with_evidence_cites_discovers_and_verifies(tmp_path, stub_web):
     assert any(s["url"].count("#p") for s in result.sources)  # full-page passages were used as evidence
     facts = [f for r in result.results.values() for f in r.findings if f.kind == "fact"]
     assert facts and all(f.source_ids for f in facts)
-    assert result.grade in ("A", "B", "C")
 
 
 class Counting(MockLLM):
@@ -237,52 +203,15 @@ def test_resume_skips_finished_stages(tmp_path, stub_web):
     second = Counting()
     b = Pipeline(cfg, llm=second).run(IDEA)
     assert second.calls == []  # everything restored from the checkpoint
-    assert b.verdict == a.verdict and len(b.sources) == len(a.sources)
+    verdict = lambda r: r.to_dict()["report"]["synthesis"]["verdict"]["verdict"]  # noqa: E731
+    assert verdict(b) == verdict(a) and len(b.sources) == len(a.sources)
     third = Counting()
     Pipeline(cfg, llm=third).run(IDEA, fresh=True)
     assert len(third.calls) == len(first.calls)
 
 
-class CriticMarket(Counting):
-    def chat(self, messages, temperature=None, json_mode=False, schema=None):
-        if messages[0]["content"].startswith("ROLE: critic"):
-            return json.dumps({"approved": False, "gaps": [{"agent": "market", "issue": "needs sizing detail",
-                                                            "followup_task": "find reports"}]})
-        return super().chat(messages, temperature, json_mode, schema)
 
 
-def test_review_loop_reruns_flagged_section(tmp_path, stub_web):
-    llm = CriticMarket()
-    result = Pipeline(_config(tmp_path), llm=llm).run(IDEA)
-    assert llm.calls.count("ROLE: market") == 2
-    entry = [e for e in result.review_log if e["agent"] == "market"][0]
-    assert "critic" in entry["origin"]
-    # The mock returns an identical answer on retry. Before the reliability rework this was logged as
-    # "improved" just because the retry produced valid JSON; now it is measured and labelled honestly.
-    assert entry["outcome"] == "unchanged" and entry["improved"] is False and entry["kept"] == "previous"
-    assert "find reports" in entry["instructions_sent"]
-
-
-class FlakyTechnical(Counting):
-    """technical extraction returns garbage until the review loop retries it."""
-
-    def __init__(self):
-        super().__init__()
-        self.technical_calls = 0
-
-    def chat(self, messages, temperature=None, json_mode=False, schema=None):
-        if messages[0]["content"].startswith("ROLE: technical"):
-            self.technical_calls += 1
-            if self.technical_calls <= 3:  # the Extractor's three attempts
-                return "I refuse to answer in JSON."
-        return super().chat(messages, temperature, json_mode, schema)
-
-
-def test_recovers_from_failed_extraction_via_review(tmp_path, stub_web):
-    result = Pipeline(_config(tmp_path), llm=FlakyTechnical()).run(IDEA)
-    assert result.results["technical"].error is None
-    entry = [e for e in result.review_log if e["agent"] == "technical"][0]
-    assert entry["origin"] == "rule" and entry["improved"] is True
 
 
 class SchemaSpy(MockLLM):
@@ -297,10 +226,12 @@ class SchemaSpy(MockLLM):
 def test_requests_schema_constrained_output(tmp_path):
     spy = SchemaSpy()
     Pipeline(_config(tmp_path, offline=True), llm=spy).run(IDEA)
+    from startup_cofounder.analyst import ANALYST_SCHEMA
+    from startup_cofounder.brief import BRIEF_SCHEMA
     assert spy.schemas["ROLE: coordinator"] is schemas.COORDINATOR
-    assert spy.schemas["ROLE: synthesizer"] is schemas.SYNTHESIZER
+    assert spy.schemas["ROLE: brief"] is BRIEF_SCHEMA
     assert spy.schemas["ROLE: candidates"] is schemas.CANDIDATES
-    assert spy.schemas["ROLE: market"] is schemas.MARKET
+    assert spy.schemas["ROLE: analyst"] is ANALYST_SCHEMA
 
 
 # ---------------------------------------------------------------- robustness and guardrails
@@ -317,54 +248,23 @@ class BrokenLLM:
 def test_pipeline_survives_garbage_model(tmp_path):
     result = Pipeline(_config(tmp_path, offline=True), llm=BrokenLLM()).run("A marketplace for used lab equipment")
     assert result.warnings
-    assert "What the current scenario shows" in render_markdown(result)  # must still render with defaults
-
-
-def test_extra_specialists_sanitized_and_capped(tmp_path):
-    pipe = Pipeline(_config(tmp_path, offline=True, max_extra_specialists=2))
-    plan = {"extra_specialists": [
-        {"role": "Customer", "focus": "reserved name"},          # reserved -> dropped
-        {"role": "x", "focus": "too short"},                      # too short -> dropped
-        {"role": "Food Safety!", "focus": "regulation", "questions": "FDA rules?"},
-        {"role": "supply chain", "focus": "suppliers"},
-        {"role": "third_one", "focus": "over the cap"},
-        "garbage"]}
-    extras = pipe._extra_specs(plan)
-    assert [e.role for e in extras] == ["food_safety", "supply_chain"]
-    assert extras[0].extra_task == "FDA rules?"
+    assert "## 1. Recommendation:" in _memo(result)[0]  # must still render from the founder's words alone
 
 
 def test_pipeline_populates_all_outputs(tmp_path):
     result = Pipeline(_config(tmp_path, offline=True)).run("An app that matches restaurants with local farms")
-    assert result.extra_roles == ["regulatory"] and "regulatory" in result.results
-    assert set(result.scenarios) == {"pessimistic", "base", "optimistic"}
-    assert len(result.sensitivity) == 6 and result.unit_economics["ltv_cac"]
-    assert result.grade == "D" and result.verdict in ("go", "validate_first", "pivot", "no_go")
-    md = render_markdown(result)
-    for heading in ("## 1. Decision and rationale", "## 6. Business model and economics",
-                    "## 7. Prioritized validation plan"):
+    model = result.to_dict()["report"]
+    assert model["brief"]["hypotheses"] and len(model["questions"]) >= 8
+    assert model["synthesis"]["experiments"] and model["economics"]["assumptions"]
+    md, appendix = _memo(result)
+    for heading in ("## 1. Recommendation:", "## 5. Product feasibility and business economics",
+                    "## 7. Validation experiments and next steps"):
         assert heading in md
-    from startup_cofounder.report import render_appendix
-    appendix = render_appendix(result)  # details live in the appendix, not the memo
-    for heading in ("## C. Claims and support", "## E. Financial calculations", "## G. Research history and budgets"):
+    for heading in ("## B. Assumptions map", "## C. Research questions and findings", "## D. Economics",
+                    "## H. Sources", "## I. Runtime and models"):
         assert heading in appendix
-    assert "Year-5 result if lower" in appendix  # sensitivity table
 
 
-class OptimisticLLM(MockLLM):
-    def chat(self, messages, temperature=None, json_mode=False, schema=None):
-        out = super().chat(messages, temperature, json_mode, schema)
-        if messages[0]["content"].startswith("ROLE: synthesizer"):
-            data = json.loads(out)
-            data["verdict"] = "go"
-            return json.dumps(data)
-        return out
-
-
-def test_guardrail_downgrades_unsupported_go(tmp_path):
-    result = Pipeline(_config(tmp_path, offline=True), llm=OptimisticLLM()).run("A tool for freelancers to invoice clients")
-    assert result.synthesis["verdict"] == "go"
-    assert result.verdict == "validate_first" and "guardrail" in result.verdict_note
 
 
 class TitleThenNames(MockLLM):
@@ -384,7 +284,7 @@ class TitleThenNames(MockLLM):
 
 def test_candidate_retry_recovers_after_invalid_names(tmp_path, stub_web):
     llm = TitleThenNames()
-    result = Pipeline(_config(tmp_path, critic_rounds=0), llm=llm).run(IDEA)
+    result = Pipeline(_config(tmp_path), llm=llm).run(IDEA)
     assert llm.candidate_calls >= 2
     assert [c["name"] for c in result.results["competitor"].output["competitors"]][:3] == ["Zoomly", "Meetio", "Callrix"]
 
@@ -396,18 +296,18 @@ def test_no_competitors_means_no_invented_summary(tmp_path):
                 return json.dumps({"candidates": []})
             return super().chat(messages, temperature, json_mode, schema)
 
-    result = Pipeline(_config(tmp_path, offline=True, critic_rounds=0), llm=NoNames()).run(IDEA)
+    result = Pipeline(_config(tmp_path, offline=True), llm=NoNames()).run(IDEA)
     out = result.results["competitor"].output
     assert out["competitors"] == [] and "No competitors could be confirmed" in out["summary"]
 
 
-def test_quick_flag_skips_specialists_and_review(tmp_path):
+def test_cli_writes_memo_appendix_and_data(tmp_path):
     from startup_cofounder.cli import main
-    out = tmp_path / "r.md"
-    assert main(["--mock", "--offline", "--fresh", "--quick", "--out", str(out), "An app for matching farms with chefs"]) == 0
+    out = tmp_path / "sub" / "r.md"
+    assert main(["--mock", "--offline", "--fresh", "--out", str(out), "An app for matching farms with chefs"]) == 0
     data = json.loads(out.with_suffix(".json").read_text())
-    assert "regulatory" not in data["agents"]
-    assert data["review_log"] == []
+    assert data["workflow"] == "questions-v1" and data["report_schema"] == "report-v4"
+    assert out.read_text().startswith("# ") and (tmp_path / "sub" / "r-appendix.md").exists()
 
 
 def test_profile_marked_not_competitor_is_dropped(tmp_path, stub_web):
@@ -420,6 +320,6 @@ def test_profile_marked_not_competitor_is_dropped(tmp_path, stub_web):
                 return json.dumps(data)
             return out
 
-    result = Pipeline(_config(tmp_path, critic_rounds=0), llm=Picky()).run(IDEA)
+    result = Pipeline(_config(tmp_path), llm=Picky()).run(IDEA)
     names = [c["name"] for c in result.results["competitor"].output["competitors"]]
     assert "Meetio" not in names and names

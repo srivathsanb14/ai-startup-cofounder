@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Dict, Iterable, List, Optional, Set
+from typing import Dict, Iterable, List, Set
 
 GENERIC = {
     "app", "apps", "application", "platform", "software", "service", "services", "social", "online", "digital",
@@ -184,9 +184,6 @@ class RelevanceBook:
             if src is not None and self.of(src).label in allowed:
                 out.append(sid)
         return out
-
-    def snapshot(self) -> Dict[str, dict]:
-        return {k: v.to_dict() for k, v in self._by_id.items()}
 
 
 _INJECTION = re.compile(r"(ignore|disregard|forget) (all |any |the )?(previous|prior|above|earlier) "

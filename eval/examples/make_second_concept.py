@@ -24,7 +24,7 @@ if __name__ == "__main__":
     with pytest.MonkeyPatch.context() as mp:
         stubweb.install(mp)
         tmp = Path(tempfile.mkdtemp())
-        cfg = Config(agent_design="questions", backend="mock", max_workers=1, cache_dir=tmp / "c",
+        cfg = Config(backend="mock", max_workers=1, cache_dir=tmp / "c",
                      output_dir=tmp / "o", resume=False)
         d = Pipeline(cfg, llm=stubweb.ScriptedSmallModel()).run(stubweb.IDEA, fresh=True).to_dict()
     memo, appendix = render(d["report"], d)

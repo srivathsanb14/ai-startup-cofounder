@@ -14,7 +14,7 @@ assumptions map, validated question findings, verified competitors, stage-approp
 """
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Sequence
 
 USABLE = ("supported", "partially_supported")
 LEVEL_RANK = {"contradicted": 0, "none": 1, "mixed": 2, "weak": 2, "supported": 3}
@@ -52,10 +52,6 @@ def hypothesis_levels(hypotheses: Sequence, questions: Dict[str, dict]) -> Dict[
                  "supported" if sup else "weak" if located else "none")
         out[hid] = {"level": level, "supporting": sup, "contradicting": con, "neutral": located, "finding_ids": ids}
     return out
-
-
-def _find(qs: Dict[str, dict], qid: str) -> List[dict]:
-    return _usable(qs.get(qid) or {})
 
 
 def cross_checks(brief, qs: Dict[str, dict], levels: Dict[str, dict], competitors: Sequence[dict],
@@ -199,9 +195,13 @@ def verdict(brief, levels: Dict[str, dict], checks: Sequence[dict], econ: dict) 
     elif all(lv(h) == "supported" for h in ("H-D1", "H-D2", "H-V1")) and econ.get("market_check"):
         v, why = "proceed", "problem, switching and payment are supported by independent evidence"
     else:
-        v, why = "validate_first", "the decisive assumptions are not yet supported by independent evidence (%s)" % (
-            ", ".join("%s: %s" % (h, lv(h)) for h in ("H-D1", "H-D2", "H-D3", "H-V1") if h in levels
-                      and lv(h) != "supported"))
+        weak = ", ".join("%s: %s" % (h, lv(h)) for h in ("H-D1", "H-D2", "H-D3", "H-V1") if h in levels
+                         and lv(h) != "supported")
+        if weak:
+            v, why = "validate_first", "the decisive assumptions are not yet supported by independent evidence (%s)" % weak
+        else:
+            v, why = "validate_first", ("the customer assumptions are supported, but the number of reachable customers "
+                                        "has not been counted, so it is unknown whether break-even is achievable")
     if brief.payer == "business":
         cond = {"proceed_if": "owners confirm the problem, keep using the manual service, and commit to a paid pilot "
                               "at the tested price",

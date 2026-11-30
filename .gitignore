@@ -8,3 +8,4 @@ outputs/
 .env.bak*
 .ollama-serve.log
 *.pyc
+.DS_Store

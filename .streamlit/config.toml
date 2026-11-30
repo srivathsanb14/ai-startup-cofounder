@@ -1,0 +1,14 @@
+[theme]
+base = "light"
+primaryColor = "#237A60"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F3F6F4"
+textColor = "#1D2622"
+borderColor = "#DCE5E0"
+baseRadius = "medium"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false

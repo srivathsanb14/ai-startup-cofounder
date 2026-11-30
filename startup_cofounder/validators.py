@@ -1,11 +1,9 @@
-"""Additional validation layers (v3.1). All deterministic, no model calls, usable on live and saved runs.
+"""Validation layers. All deterministic, no model calls, usable on live and saved runs.
 
 1. Source credibility and independence: who is speaking (vendor about itself, app store, press, forum, reference,
    statistics aggregator, government/academic) and how many independent websites agree.
 2. Recency: statistics resting only on old sources are flagged.
-3. Plausibility: assumption values outside heuristic ranges for the payer type (labelled heuristics, not benchmarks).
-4. Cross-section consistency: financial inputs against market, customer and competitor findings.
-5. Publication gate: every number printed in the memo must trace to the validated report data.
+3. Publication gate: every number printed in the memo must trace to the validated report data.
 
 Layers 1-2 only ever DOWNGRADE a claim's status; they never upgrade it.
 """
@@ -13,8 +11,10 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from typing import Dict, Iterable, List, Optional, Sequence
+from typing import Dict, Iterable, List, Optional
 from urllib.parse import urlparse
+
+from .text import money
 
 SOURCE_TYPES = ("government_academic", "research_firm", "company_data", "news_editorial", "reference",
                 "official_vendor", "app_store", "forum_community", "stats_aggregator", "blog_other")
@@ -29,7 +29,7 @@ REFERENCE = ("wikipedia.org", "britannica.com", "wiktionary.org")
 RESEARCH = ("ibisworld.com", "statista.com", "grandviewresearch.com", "mordorintelligence.com", "alliedmarketresearch.com",
             "fortunebusinessinsights.com", "marketsandmarkets.com", "precedenceresearch.com", "gartner.com",
             "mckinsey.com", "pewresearch.org", "nielsen.com")
-# Free / freemium company databases Ach suggested for private-company financials (funding, headcount, salaries).
+# Free / freemium company databases for private-company financials (funding, headcount, salaries).
 COMPANY_DATA = ("crunchbase.com", "glassdoor.com", "levels.fyi", "wellfound.com", "angel.co", "pitchbook.com",
                 "tracxn.com", "dealroom.co", "opencorporates.com")
 NEWS = ("news.google.com", "nytimes.com", "wsj.com", "washingtonpost.com", "reuters.com", "apnews.com", "bbc.",
@@ -149,111 +149,6 @@ def assess_claim(claim: dict, sources: Dict[str, dict], vendors: Dict[str, str],
             "status_after": status, "downgraded": status != claim.get("status")}
 
 
-def source_profile(claims: Sequence[dict], sources: Dict[str, dict], vendors: Dict[str, str]) -> dict:
-    """Who the supported claims rest on, overall."""
-    counts: Dict[str, int] = {}
-    total = 0
-    for c in claims:
-        if c.get("status") not in ("supported", "partially_supported"):
-            continue
-        for i in c.get("source_ids") or []:
-            if i in sources:
-                t = classify_source(sources[i], vendors)
-                counts[t] = counts.get(t, 0) + 1
-                total += 1
-    vendor = counts.get("official_vendor", 0) + counts.get("app_store", 0)
-    return {"citations": total, "by_type": dict(sorted(counts.items(), key=lambda kv: -kv[1])),
-            "vendor_share": round(vendor / total, 2) if total else 0.0}
-
-
-# ---------------------------------------------------------------- plausibility (heuristics)
-HEURISTIC_NOTE = "heuristic range for a first check, not an industry benchmark"
-
-
-def plausibility(assumptions: dict, payer: str, paying_share: Optional[float] = None) -> List[dict]:
-    a = assumptions or {}
-    out = []
-
-    def add(name, value, rule, why, severity="warning"):
-        out.append({"input": name, "value": value, "rule": rule, "why": why, "severity": severity,
-                    "basis": HEURISTIC_NOTE})
-
-    arpu = float(a.get("arpu_monthly") or 0)
-    churn = float(a.get("annual_churn") or 0)
-    if payer == "consumer" and arpu > 30:
-        add("arpu_monthly", arpu, "consumer price above $30/month", "Few consumer apps sustain this price; it needs "
-            "direct evidence from this customer group.")
-    if payer == "business" and 0 < arpu < 10:
-        add("arpu_monthly", arpu, "business price below $10/month", "Sales and support costs rarely fit this price.")
-    if payer == "consumer" and 0 < churn < 0.3:
-        add("annual_churn", churn, "consumer churn below 30%/year", "Consumer subscriptions usually lose customers "
-            "faster; low churn flatters lifetime value.")
-    if churn >= 0.95:
-        add("annual_churn", churn, "churn at or above 95%/year", "Almost every customer leaves within a year.")
-    if float(a.get("cac") or 0) <= 0:
-        add("cac", a.get("cac"), "zero acquisition cost", "Even organic growth costs time or money.")
-    if float(a.get("growth_rate") or 0) > 2:
-        add("growth_rate", a.get("growth_rate"), "new customers more than triple every year", "Sustained only with "
-            "strong evidence of demand and a scalable channel.")
-    if float(a.get("cogs_pct") or 0) > 0.6:
-        add("cogs_pct", a.get("cogs_pct"), "cost of revenue above 60% for software", "Unusual for software; check "
-            "what is counted.", "note")
-    if paying_share is not None and payer == "consumer" and paying_share > 0.2:
-        add("paying_share_of_active", paying_share, "more than 20% of active consumers pay", "Freemium consumer apps "
-            "usually convert a much smaller share.")
-    return out
-
-
-# ---------------------------------------------------------------- cross-section consistency
-def consistency(projection: dict, market_rows: Sequence[dict], competitors: Sequence[dict], wtp: str,
-                plan_type: str = "", team: Sequence[dict] = ()) -> List[dict]:
-    out = []
-    table = projection.get("table") or []
-    a = projection.get("assumptions") or {}
-    y1 = table[0]["customers_end"] if table else 0
-    participants = None
-    for r in market_rows or []:
-        if r.get("input", "").lower().startswith("active local") and r.get("value") not in (None, "missing"):
-            m = _NUM.search(str(r["value"]))
-            participants = float(m.group().replace(",", "")) if m else None
-    if participants:
-        if y1 > 0.25 * participants:
-            out.append({"check": "year-1 paying customers vs local participants", "result": "inconsistent",
-                        "detail": "%s paying customers in year 1 is more than a quarter of %s local participants"
-                                  % ("{:,.0f}".format(y1), "{:,.0f}".format(participants))})
-        else:
-            out.append({"check": "year-1 paying customers vs local participants", "result": "consistent",
-                        "detail": "%s of %s" % ("{:,.0f}".format(y1), "{:,.0f}".format(participants))})
-    else:
-        out.append({"check": "year-1 paying customers vs local participants", "result": "not checkable",
-                    "detail": "local participant count is unknown, so %s year-1 paying customers cannot be checked "
-                              "against the market" % "{:,.0f}".format(y1)})
-    direct = [c for c in competitors if c.get("relation") == "direct"]
-    free = [c["name"] for c in direct if "free" in str(c.get("price_short", "")).lower()]
-    if free and float(a.get("arpu_monthly") or 0) > 0:
-        out.append({"check": "modelled price vs direct alternatives", "result": "tension",
-                    "detail": "the model charges $%g/month while %s can be used free; paying needs a clear reason to "
-                              "switch" % (a.get("arpu_monthly"), ", ".join(free))})
-    if not wtp:
-        out.append({"check": "modelled price vs willingness to pay", "result": "not checkable",
-                    "detail": "willingness to pay is unknown"})
-    if plan_type == "lean_validation" and any(float(m.get("annual_salary") or 0) > 0 for m in team or []):
-        out.append({"check": "plan type vs team", "result": "inconsistent",
-                    "detail": "labelled lean validation but includes salaried staff"})
-    payroll = table[0]["payroll"] if table else 0
-    rev5 = table[-1]["revenue"] if table else 0
-    if table and payroll > 3 * max(rev5, 1):
-        out.append({"check": "team cost vs revenue", "result": "tension",
-                    "detail": "year-1 payroll (%s) is more than 3x year-5 revenue (%s)" % (
-                        _money(payroll), _money(rev5))})
-    return out
-
-
-def _money(x) -> str:
-    from .report_model import money
-    return money(x)
-
-
 # ---------------------------------------------------------------- publication gate
 _MEMO_NUM = re.compile(r"(?<![\w.])\$?-?\d[\d,]*(?:\.\d+)?(?:[KMB]\b|%)?")
 
@@ -268,7 +163,6 @@ def _numbers_in(obj, acc: set) -> None:
     elif isinstance(obj, bool) or obj is None:
         return
     elif isinstance(obj, (int, float)):
-        from .report_model import money
         for form in (obj, round(obj), round(obj, 1), round(obj, 2), obj * 100, round(obj * 100)):
             acc.add(_norm(str(form)))
         acc.add(_norm(money(obj)))

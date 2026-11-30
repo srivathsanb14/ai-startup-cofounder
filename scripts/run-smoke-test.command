@@ -1,13 +1,13 @@
 #!/bin/zsh
-# Short live smoke test (about 12-minute ceiling): live web search + local Ollama model, 1 review round,
-# 1 optional specialist, 3 competitor profiles, small search budget. Writes outputs/smoke-<time>.md and .json.
+# Short live smoke test (about 12-minute ceiling): live web search + local Ollama model, 3 competitor profiles,
+# 1 question repair, small search budget. Writes outputs/smoke-<time>.md, -appendix.md and .json.
 set -eu
-cd -- "$(dirname -- "$0")"
+cd -- "$(dirname -- "$0")/.."
 export LLM_BACKEND=openai
 export LLM_BASE_URL=http://localhost:11434/v1
 export LLM_API_KEY=ollama
-export LLM_MODEL=qwen2.5:3b-instruct
-export LLM_FAST_MODEL=qwen2.5:3b-instruct
+export LLM_MODEL=qwen2.5:7b-instruct
+export LLM_FAST_MODEL=qwen2.5:7b-instruct
 export MAX_WORKERS=1
 export LLM_MAX_TOKENS=2400
 export COORDINATOR_MAX_TOKENS=1000

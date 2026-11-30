@@ -1,18 +1,18 @@
 """Re-render a saved assessment JSON WITHOUT new research.
 
     python -m startup_cofounder.regenerate outputs/assessment-20261106-140151-696771.json
-    python -m startup_cofounder.regenerate --v3 outputs/<file>.json          # previous report format
     python -m startup_cofounder.regenerate --with-model outputs/<file>.json  # local model reads the saved evidence
 
-Default (report-v4): the question-driven agents are re-run over the SAVED sources only: no web searches and no model
+For runs saved without question data, the question-driven agents are re-run over the SAVED sources only: no web searches and no model
 calls. Each research question gets the most relevant verbatim passages ("evidence located, not analysed"); the
 economics, cross-section synthesis, verdict and experiments are computed deterministically.
 
 --with-model additionally lets the configured local model (LLM_MODEL / LLM_BASE_URL, e.g. Ollama) interpret the same
 saved evidence: about one small call per research question (10-12 calls), sequential. No web access.
 
-Writes next to the input: <stem>-v4-memo.md, <stem>-v4-appendix.md, <stem>-v4.json (or the -memo/-appendix/-v3
-names with --v3). The original files are left untouched.
+Writes next to the input: <stem>-regenerated.md, <stem>-regenerated-appendix.md,
+<stem>-regenerated.json. The original files are left
+untouched.
 """
 from __future__ import annotations
 
@@ -23,18 +23,14 @@ from pathlib import Path
 from .render import model_for, render
 
 
-def regenerate(path: Path, out_dir: Path = None, design: str = "v4", extract_fn=None) -> dict:
+def regenerate(path: Path, out_dir: Path = None, extract_fn=None) -> dict:
     d = json.loads(Path(path).read_text())
-    model = model_for(d, design=design, extract_fn=extract_fn)
+    model = model_for(d, extract_fn=extract_fn)
     memo_text, appendix_text = render(model, d)
     out_dir = Path(out_dir or Path(path).parent)
     stem = Path(path).stem
-    if design == "v3":
-        paths = {"memo": out_dir / (stem + "-memo.md"), "appendix": out_dir / (stem + "-appendix.md"),
-                 "json": out_dir / (stem + "-v3.json")}
-    else:
-        paths = {"memo": out_dir / (stem + "-v4-memo.md"), "appendix": out_dir / (stem + "-v4-appendix.md"),
-                 "json": out_dir / (stem + "-v4.json")}
+    paths = {"memo": out_dir / (stem + "-regenerated.md"), "appendix": out_dir / (stem + "-regenerated-appendix.md"),
+             "json": out_dir / (stem + "-regenerated.json")}
     paths["memo"].write_text(memo_text)
     paths["appendix"].write_text(appendix_text)
     data = dict(d)
@@ -57,14 +53,13 @@ def _local_extractor():
 
 def main(argv=None) -> int:
     argv = list(argv if argv is not None else sys.argv[1:])
-    design = "v3" if "--v3" in argv else "v4"
-    extract_fn = _local_extractor() if "--with-model" in argv and design == "v4" else None
+    extract_fn = _local_extractor() if "--with-model" in argv else None
     files = [a for a in argv if not a.startswith("--")]
     if not files:
         print(__doc__, file=sys.stderr)
         return 2
     for p in files:
-        for kind, out in regenerate(Path(p), design=design, extract_fn=extract_fn).items():
+        for kind, out in regenerate(Path(p), extract_fn=extract_fn).items():
             print("%-8s %s" % (kind, out))
     return 0
 

@@ -7,22 +7,15 @@ from startup_cofounder.budget import RunBudget
 from startup_cofounder.config import Config
 from startup_cofounder.llm import LLMError, MockLLM, OpenAICompatLLM
 from startup_cofounder.pipeline import Pipeline
-from startup_cofounder.report import render_markdown
+from startup_cofounder.render import render
 
 
-def test_budget_reserves_report_time():
+def test_budget_keeps_headroom_after_research():
     now = [0]
     budget = RunBudget(60, clock=lambda: now[0])
+    assert budget.remaining() == 3000  # a fifth of the hour, capped at ten minutes, is kept back
     now[0] = 3000
-    assert not budget.available()
-    budget.phase = "financial"
-    assert budget.remaining() == 300
-    now[0] = 3300
-    assert not budget.available()
-    budget.phase = "synthesis"
-    assert budget.remaining() == 300
-    now[0] = 3600
-    assert not budget.available()
+    assert not budget.available() and budget.expired
 
 
 def test_disabled_budget_does_not_expire():
@@ -47,7 +40,7 @@ def test_llm_stops_retrying_at_deadline(monkeypatch):
     monkeypatch.setattr("startup_cofounder.llm.requests.post", post)
     monkeypatch.setattr("startup_cofounder.llm.time.sleep", lambda _: None)
     with pytest.raises(LLMError, match="Time budget"):
-        client.chat([{"role": "system", "content": "ROLE: customer\n"}])
+        client.chat([{"role": "system", "content": "ROLE: analyst\n"}])
     assert calls == [2]
 
 
@@ -67,10 +60,10 @@ def test_limits_apply_and_truncated_json_is_rejected(monkeypatch):
 
     monkeypatch.setattr("startup_cofounder.llm.requests.post", post)
     client = OpenAICompatLLM(Config(coordinator_tokens=1000, max_tokens=2400))
-    for role in ("coordinator", "customer"):
+    for role in ("coordinator", "analyst"):
         assert client.chat([{"role": "system", "content": "ROLE: %s\n" % role}]) == ""
-    # LLM_MAX_TOKENS is a ceiling; section replies are capped per role so prompt + reply fit a 4K context.
-    assert seen == [1000, 900]
+    # LLM_MAX_TOKENS is a ceiling; replies are capped per role so prompt + reply fit a 4K context.
+    assert seen == [1000, 450]
 
 
 def test_expired_research_still_produces_report(monkeypatch, tmp_path):
@@ -85,13 +78,12 @@ def test_expired_research_still_produces_report(monkeypatch, tmp_path):
                 now[0] = 3000
             return answer
 
-    cfg = Config(agent_design="sections", backend="mock", offline=True, run_minutes=60, max_workers=1,
+    cfg = Config(backend="mock", offline=True, run_minutes=60, max_workers=1,
                  cache_dir=tmp_path / "cache", output_dir=tmp_path / "out")
     result = Pipeline(cfg, llm=SlowPlan()).run("An indoor climbing partner matching app")
-    assert any("Time budget limited" in w for w in result.warnings)
-    assert result.results["customer"].error
-    assert not result.results["financial"].error
-    assert not result.results["synthesizer"].error
-    assert result.verdict != "go"
-    assert "## 1. Decision and rationale" in render_markdown(result)
-    json.dumps(result.to_dict(), default=str)
+    assert result.status == "partial" and any("Time budget" in w for w in result.warnings)
+    data = result.to_dict()
+    assert all(q["status"] == "insufficient" for q in data["report"]["questions"].values())
+    assert data["report"]["synthesis"]["verdict"]["verdict"] != "proceed"
+    assert "## 1. Recommendation:" in render(data["report"], data)[0]
+    json.dumps(data, default=str)

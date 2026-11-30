@@ -34,7 +34,3 @@ class Checkpoint:
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(state, default=str))
             os.replace(tmp, self.path)  # atomic: a crash never leaves a half-written checkpoint
-
-    def clear(self) -> None:
-        if self.path and self.path.exists():
-            self.path.unlink()
