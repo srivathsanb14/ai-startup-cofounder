@@ -40,6 +40,7 @@ Real environment variables override `.env`; command-line flags override both.
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `QUESTION_PLANNER` | `1` | A model writes the idea's research questions; `0` uses the catalogue only |
 | `DECISION_PLANNER` | `1` | Ask questions in order of how much their assumptions can change the verdict |
 | `DECISION_STOP` | `0` | `1` skips questions that can no longer change the verdict (faster, less coverage) |
 | `VERIFY_DECISIVE` | `1` | Judges re-read the findings that move the verdict |

@@ -285,7 +285,9 @@ def test_question_planner_rewrites_adds_and_rejects_with_code_checks():
     qs, log = qplanner.merge(b, cat, raw)
     by = {q.id: q for q in qs}
     assert by["Q-C1"].origin == "model-rewritten" and "belay" in by["Q-C1"].text
-    assert by["Q-C1"].queries[0] == ("web_search", "need belay partner pittsburgh")
+    draft = next(q for q in cat if q.id == "Q-C1")
+    assert ("web_search", "need belay partner pittsburgh") in by["Q-C1"].queries
+    assert len(by["Q-C1"].queries) == len(draft.queries)  # the search budget does not grow
     assert by["Q-C1"].must == next(q for q in cat if q.id == "Q-C1").must  # checking rules are kept
     assert by["Q-D2"].origin == "model-rewritten" and "partner boards" in by["Q-D2"].text  # unlabelled -> its draft
     feas = {"questions": [{"hypothesis": "H-F1", "question": "Which matching and chat services could a two-person team "
@@ -300,7 +302,7 @@ def test_question_planner_rewrites_adds_and_rejects_with_code_checks():
     new = [q for q in qs3 if q.origin == "model"]
     assert log3["added"] == [q.id for q in new] and new and new[0].hypotheses == ["H-F1"]
     assert new[0].id in next(h for h in b2.hypotheses if h.id == "H-F1").questions
-    assert len(log["rejected"]) == 3 and by["Q-W1"].origin == "catalogue" and by["Q-M1"].origin == "catalogue"
+    assert len(log["rejected"]) == 2 and by["Q-W1"].origin == "catalogue" and by["Q-M1"].origin == "model-rewritten"
     unlabelled = {"questions": [{"hypothesis": "H-V1", "question": "Would adult climbers in Pittsburgh pay a monthly "
                                  "fee to be matched with belay partners?", "searches": ["pay for climbing partner app", "climbing app subscription worth it"]}]}
     qs2, log2 = qplanner.merge(b, cat, unlabelled)
@@ -321,3 +323,23 @@ def test_a_name_on_a_listing_page_with_a_made_up_description_is_not_a_competitor
     out = identity.classify({"description": "A climbing partner matching app for climbers to find compatible partners",
                              "relation": "direct"}, "memoryBlue", ledger, RelevanceBook(frame), ids)
     assert out["relation"] == "unresolved" and not out["verified"]
+
+
+def test_consensus_keeps_a_finding_that_samples_cite_from_the_same_source_in_other_words():
+    first = {"status": "answered", "findings": [
+        {"statement": "Climbers meet partners by posting in Reddit threads", "source_ids": ["E145"]}]}
+    second = {"status": "answered", "findings": [
+        {"statement": "Posting on r/climbergirls is how many found their first partner", "source_ids": ["E145", "E9"]}]}
+    third = {"status": "insufficient", "findings": []}
+    out = consensus([first, second, third])
+    assert len(out["findings"]) == 1 and out["status"] == "answered"
+
+
+def test_the_founders_planned_price_is_used_and_labelled_as_a_plan():
+    from startup_cofounder import economics
+    p = economics.price_assumption("consumer", [], [{"name": "Gora", "monthly": [9.99], "source": "E1"}],
+                                   "A climbing app. Payment: Climbers pay a 5 dollar monthly subscription.")
+    assert p["value"] == 5.0 and p["basis"] == "founder_plan" and "NOT evidence" in p["rationale"]
+    assert "9.99" in p["rationale"]
+    wtp = [{"id": "Q-W1-F1", "text": "Climbers said they would pay $4 a month", "passage": ""}]
+    assert economics.price_assumption("consumer", wtp, [], "pay 5 dollars")["basis"] == "evidence"

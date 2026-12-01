@@ -505,7 +505,7 @@ class Pipeline:
         model_on = cfg.backend != "none"
         # the question planner writes this idea's questions; code validates them and keeps the catalogue as fallback
         qplan_log: dict = {"proposed": 0}
-        if model_on and self._research_available():
+        if model_on and cfg.question_planner and self._research_available():
             raw_plan = r.stage("qplan", lambda: self._qplan(b, qs))
             qs, qplan_log = qplanner.merge(b, qs, raw_plan if isinstance(raw_plan, dict) else None)
             bd["hypotheses"] = [h.to_dict() for h in b.hypotheses]
@@ -673,7 +673,7 @@ class Pipeline:
                             "lessons": lessons_log,
                             "consistency": {k: v["consistency"] for k, v in results.items() if v.get("consistency")},
                             "escalations": {k: v["escalation"] for k, v in results.items() if v.get("escalation")},
-                            "settings": {"decision_planner": cfg.decision_planner, "decision_stop": cfg.decision_stop,
+                            "settings": {"question_planner": cfg.question_planner, "decision_planner": cfg.decision_planner, "decision_stop": cfg.decision_stop,
                                          "verify_decisive": cfg.verify_decisive,
                                          "second_judge_model": cfg.second_judge_model, "skeptic": cfg.skeptic,
                                          "consistency_samples": cfg.consistency_samples,

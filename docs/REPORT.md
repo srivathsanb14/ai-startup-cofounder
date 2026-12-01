@@ -101,10 +101,11 @@ replaced catalogue drafts and 1 was new (*"How many adult indoor climbers in Pit
 the same times?"*); the drafts for competitor prices, team costs and failed products were kept. The 7B planner rarely
 says which draft it improves, and our first matching rule (in order, counting words every question shares) paired two
 questions with the wrong drafts in that run. Code now matches all questions at once, best fit first, ignoring words
-common to every question, and a replay of the same reply gives the right pairs. That run answered 0 of 13 questions.
-It is inside the 0-4 range we see across runs, but the planner writes two-part questions ("...and what are their
-payment preferences?") that may be harder to answer from six snippets; comparing planner on and off over several
-runs is the next measurement.
+common to every question, and a replay of the same reply gives the right pairs. Runs with the planner first answered nothing, which led us to two
+bugs. The planner's searches were full sentences, and rewritten questions grew the search budget and kept checking
+rules written for the old wording; and, separately, the self-consistency vote erased good answers (below). After
+fixing both, on frozen evidence, the planner-off run answered 1 of 12 questions (2 usable findings) and the planner-on
+run 2 of 12 (4). One run each, so a first look, but the model-written questions no longer cost answers.
 
 **Control flow: four loops, each bounded and each with code in charge.**
 
@@ -348,13 +349,14 @@ rate varying from 0 to 4 across runs, this does not show that either size is bet
 not a free upgrade on a laptop. The same script runs twelve open models (Llama, Mistral, Gemma, Qwen 3, Phi-4,
 Granite, OLMo) on a bigger machine.
 
-**Test 7: demo.** A 60-second screen recording of the app
-([presentation/Demo_AI_Startup_CoFounder.mp4](../presentation/Demo_AI_Startup_CoFounder.mp4)): typing the idea, the
-run starting, then the finished report with its recommendation, every question with links to its sources, and the
-experiments. The 20-minute run is skipped; the report shown is a saved run of the same idea, included in
-[outputs/](../outputs/).
+**Test 7: demo.** A 63-second screen recording of the app
+([presentation/Demo_AI_Startup_CoFounder.mp4](../presentation/Demo_AI_Startup_CoFounder.mp4)): typing the idea; the app
+asking who pays and the founder's answer ($5 a month); the research starting; a fast-forward card; then the finished
+run of that exact idea (`outputs/qp-on.*`, 4.8 minutes on an Apple M5): the recommendation, questions marked as
+written or rewritten by the planner with their sources, the Agent decisions tab (question order, skeptic, judges) and
+the experiments, priced at the founder's $5, with the form for recording results.
 
-**Also in the repo.** 119 automated tests run without network or model. A demo harness re-runs four existing
+**Also in the repo.** 121 automated tests run without network or model. A demo harness re-runs four existing
 businesses (Airbnb, Duolingo, Zoom, Uber) described generically and checks whether the known competitors are found.
 
 **What this shows about the goal.** The structural goals hold: the founder gets on-topic sources, traceable numbers,
@@ -410,6 +412,12 @@ assumption and missed the one we already knew about (competitors existing read a
 because both judges are small models reading the same short text (Test 4). Every memo still links each claim to its
 passage, and we tell founders to open the key sources before acting.
 
+**Our own layer hid answers.** Self-consistency kept a finding only if another sample cited the same source *and*
+used similar wording. Hotter samples paraphrase, so on the most decisive questions, exactly where sampling runs,
+good findings were voted out: in one run, "how do climbers find partners today?" had samples *answered, answered,
+insufficient* and lost all three findings. Agreement now needs the same source *or* similar wording, and a test
+covers the case. The agentic-layer numbers in Tests 3 and 6 were measured before this fix.
+
 **The model is the noisiest part.** Two 7B runs with identical settings, an hour apart, answered 0 and 2 questions,
 and an earlier run answered 3 of 11: the model sometimes demands evidence specific to Pittsburgh and rejects good
 general threads. The agentic layer did not raise the answer rate (2 of 12 vs 2 of 11 on frozen evidence); it changes
@@ -420,9 +428,9 @@ then gives a counting method instead of a number. Repairs rarely improved a ques
 Economics defaults are labelled rules of thumb. Results come from one idea; a second concept was run only on stub
 data.
 
-## 9. Presentation: 14 slides in about 9 minutes 40 seconds, plus 2 backup slides
+## 9. Presentation: 14 slides in about 9 minutes 45 seconds, plus 2 backup slides
 
-The talk follows the rubric in order and lands the takeaway before the 10-minute mark, with about 20 seconds to spare.
+The talk follows the rubric in order and lands the takeaway before the 10-minute mark, with about 15 seconds to spare.
 Each title states the slide's point, so the titles alone tell the story. The deck is
 [presentation/Final_Presentation_AI_Startup_CoFounder.pptx](../presentation/Final_Presentation_AI_Startup_CoFounder.pptx);
 each slide's speaker notes carry its script and time.
@@ -436,7 +444,7 @@ each slide's speaker notes carry its script and time.
 | 5 | Agents propose, code decides (the agent flow) | Agent design: architecture | 1:05 |
 | 6 | The model asks, code checks (questions, evidence, checks) | Agent design | 0:45 |
 | 7 | One idea, from a sentence to a decision | Agent design: worked example | 0:45 |
-| 8 | Demo video | Evidence: demo | 1:00 |
+| 8 | Demo video (63 seconds) | Evidence: demo | 1:05 |
 | 9 | Design choice: an open model, not GPT or Claude | Agent design: one design choice | 0:45 |
 | 10 | A run costs $0 and about five minutes (tokens, time, GPU, instances) | Evidence: cost | 0:40 |
 | 11 | 4 of 5 goals met, and the miss matters most | Evidence: test and interpretation | 0:40 |
@@ -546,14 +554,14 @@ scripts/setup_ollama.sh --model qwen2.5:7b-instruct
 streamlit run app.py
 ```
 
-The command line is `python -m startup_cofounder "your idea"`; `pytest -q` runs the 119 tests and
+The command line is `python -m startup_cofounder "your idea"`; `pytest -q` runs the 121 tests and
 `python eval/validator_benchmark.py` the check benchmark.
 
 | Path | Contents |
 | --- | --- |
 | `startup_cofounder/` | The workflow: orchestrator, agents, checks, economics, report |
 | `app.py` | Streamlit app |
-| `tests/` | 119 tests, no network or model |
+| `tests/` | 121 tests, no network or model |
 | `eval/` | Validator benchmark, demo cases on existing businesses, gold labels |
 | `outputs/` | Example run of the climbing idea: memo, evidence appendix and full JSON |
 | `docs/` | DESIGN, CONFIGURATION, EVALUATION, this report |

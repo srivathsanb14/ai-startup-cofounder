@@ -88,8 +88,19 @@ def _assumption(name, value, unit, basis, rationale, uncertainty, low=None, high
             "sources": list(sources)}
 
 
-def price_assumption(payer: str, wtp_findings: Sequence[dict], comp_prices: Sequence[dict]) -> dict:
-    """Price from customers' own payments if found; else what alternatives charge (clearly labelled); else default."""
+DOLLAR_WORDS = re.compile(r"\b(\d+(?:[.,]\d+)?)\s*(?:us\s*)?dollars?\b", re.I)
+
+
+def founder_prices(text: str) -> List[float]:
+    """Prices the founder states in their own words ("$5 a month", "a 5 dollar monthly subscription")."""
+    return prices_in(text or "") or [_num(m.group(1)) for m in DOLLAR_WORDS.finditer(text or "")
+                                     if 0 < _num(m.group(1)) <= 5000]
+
+
+def price_assumption(payer: str, wtp_findings: Sequence[dict], comp_prices: Sequence[dict],
+                     founder_text: str = "") -> dict:
+    """Price from customers' own payments if found; else the founder's planned price (labelled as a plan); else
+    what alternatives charge (clearly labelled); else a default."""
     wtp = [(p, f["id"]) for f in wtp_findings for p in prices_in(f.get("text", "") + " " + f.get("passage", ""))]
     if wtp:
         vals = [p for p, _ in wtp]
@@ -97,6 +108,13 @@ def price_assumption(payer: str, wtp_findings: Sequence[dict], comp_prices: Sequ
                            "median of prices these customers were observed paying or said they would pay", "medium",
                            min(vals), max(vals), sorted({i for _, i in wtp}))
     paid = [(p, c["name"], c.get("source", "")) for c in comp_prices for p in c.get("monthly", []) if p > 0]
+    planned = founder_prices(founder_text)
+    if planned:
+        v = planned[0]
+        market = (" Alternatives charge a median of $%.2f." % statistics.median([p for p, _, _ in paid])) if paid else ""
+        return _assumption("price_monthly", v, "$/paying user/month", "founder_plan",
+                           "the founder's planned price; NOT evidence that these customers will pay it.%s" % market,
+                           "high", round(v / 2, 2), round(v * 2, 2))
     if paid:
         vals = [p for p, _, _ in paid]
         return _assumption("price_monthly", round(statistics.median(vals), 2), "$/paying user/month",
@@ -117,7 +135,7 @@ def build(brief, wtp_findings: Sequence[dict] = (), comp_prices: Sequence[dict] 
     """All numbers deterministic. `comp_prices`: [{"name", "monthly": [..], "source"}];
     `market_count`: {"value", "unit", "source_id", "text"} for a local count, if one was found."""
     consumer = brief.payer != "business"
-    price = price_assumption(brief.payer, wtp_findings, comp_prices)
+    price = price_assumption(brief.payer, wtp_findings, comp_prices, getattr(brief, "founder_statement", ""))
     A = [price]
     if consumer:
         share = _assumption("paying_share", 0.04, "share of active users who pay", "rule_of_thumb",

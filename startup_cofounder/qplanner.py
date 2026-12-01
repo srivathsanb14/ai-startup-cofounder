@@ -8,7 +8,8 @@ evidence against it. It may also add questions the catalogue does not have.
 Code then decides what is used:
 
 * a question must name an assumption that exists, be a real question (8-40 words, ends with "?") and come with at
-  least two usable searches (3-120 characters, no URLs or control characters, not repeated);
+  least one usable search (2-8 keywords, not a question, no URLs or control characters, not repeated); a rewrite keeps
+  the draft's number of searches, its proven searches first, so the run's search budget does not grow;
 * a rewritten question keeps the checking rules of the catalogue question it replaces (preferred source types, what
   a finding must mention, whether it must be local), because those rules belong to the assumption, not the wording;
 * a new question gets the rules of its assumption's main catalogue question;
@@ -34,10 +35,11 @@ PLAN_TEXT = ('{"questions": [{"replaces": "<catalogue id it improves, e.g. Q-C1,
              '"question": "<one specific question in the idea\'s own terms>", "searches": ["<web search>", '
              '"<web search>"], "search_against": "<a search that would find evidence AGAINST the assumption>"}]}')
 PLAN_MISSION = ("You plan desk research for a founder. For the ASSUMPTIONS below, write the questions an analyst should "
-                "answer to test them, in the idea's own words (its real customers, places and activities). Improve "
+                "answer to test them, one thing per question, in the idea's own words (its real customers, places and activities). Improve "
                 "every DRAFT question (set replaces to its id, e.g. Q-C1) and add at most 3 NEW ones that matter "
-                "for this idea. Each question needs two short web searches that would find people's own discussions, "
-                "counts or prices, and one search that would find evidence against the assumption. At most 14 "
+                "for this idea. Each question needs two web searches of 3-8 keywords, typed the way a person searches "
+                "(not questions), that would find people's own discussions, counts or prices, and one such search "
+                "that would find evidence against the assumption. At most 14 "
                 "questions. Do not answer the questions.")
 MAX_NEW = 3
 URL_RX = re.compile(r"https?://|[;|`$<>{}\\]")
@@ -52,16 +54,26 @@ def prompt(brief, catalogue: Sequence) -> Tuple[str, str]:
     return system, user
 
 
+QUESTION_RX = re.compile(r"^(how|what|which|who|why|when|where|is|are|do|does|can|should)\b|\?$", re.I)
+
+
 def _query(text) -> Optional[str]:
-    q = " ".join(str(text or "").split())
-    if not (3 <= len(q) <= 120) or URL_RX.search(q) or not terms(q):
+    """A usable web search: 2-8 words like a person types them, not a sentence or a question."""
+    q = " ".join(str(text or "").split()).strip(" .")
+    if not (3 <= len(q) <= 80) or URL_RX.search(q) or not terms(q) or QUESTION_RX.search(q) \
+            or not 2 <= len(q.split()) <= 8:
         return None
     return q
 
 
+TWO_PART = re.compile(r",? and (what|how|which|who|why|can|could|are|is|do|does|would|will)\b", re.I)
+
+
 def _question_ok(text: str) -> bool:
+    """One question of 8-30 words: a two-part question ("..., and how large is ...?") is usually judged
+    unanswered when the evidence covers only one part."""
     words = len(text.split())
-    return 8 <= words <= 40 and text.rstrip().endswith("?")
+    return 8 <= words <= 30 and text.rstrip().endswith("?") and text.count("?") == 1 and not TWO_PART.search(text)
 
 
 def merge(brief, catalogue: Sequence, raw: Optional[dict]) -> Tuple[List, dict]:
@@ -89,8 +101,8 @@ def merge(brief, catalogue: Sequence, raw: Optional[dict]) -> Tuple[List, dict]:
                 queries.append(q)
                 seen_queries.add(q.lower())
         why = ("unknown assumption %s" % hid if hid not in hyp_ids else
-               "not a question of 8-40 words" if not _question_ok(text) else
-               "fewer than two usable searches" if len(queries) < 2 else "")
+               "not a single question of 8-30 words" if not _question_ok(text) else
+               "no usable search (2-8 keywords, not a question)" if not queries else "")
         if why:
             log["rejected"].append({"question": text[:120], "reason": why})
             continue
@@ -116,9 +128,10 @@ def merge(brief, catalogue: Sequence, raw: Optional[dict]) -> Tuple[List, dict]:
         if i in assign:
             base = by_id[assign[i]]
             base.text = v["text"]
-            base.queries = [("web_search", q) for q in v["queries"][:3]] + list(base.queries)[:1]
-            if v["against"]:
-                base.disconfirm = [("web_search", v["against"])]
+            # same number of searches as the draft (the run's search budget is shared): the draft's proven searches
+            # first, then the model's idea-specific one; the draft's search against the idea stays
+            n_q = max(1, len(base.queries))
+            base.queries = (list(base.queries)[:max(1, n_q - 1)] + [("web_search", v["queries"][0])])[:n_q]
             base.keywords = sorted(set(base.keywords) | (terms(v["text"]) & terms(" ".join(v["queries"]))))[:20]
             base.origin = "model-rewritten"
             log["rewritten"].append(base.id)

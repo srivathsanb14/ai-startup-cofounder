@@ -255,7 +255,8 @@ class Analyst:
             c["stance"] = f.get("stance") if f.get("stance") in ("supports", "contradicts", "neutral") else "neutral"
             c["role"] = "finding"
             types = set(v["source_types"])
-            if q.must and not re.search(q.must, text, re.I):
+            own_words = getattr(q, "origin", "catalogue") != "catalogue" and len(terms(text) & set(q.keywords)) >= 2
+            if q.must and not re.search(q.must, text, re.I) and not own_words:
                 c["role"] = "off_question"
                 notes.append("%s does not address this question (%s); not used" % (c["id"], q.topic))
             named = mentions_product(text, products) or [n for tok, n in tokens.items()
@@ -305,9 +306,11 @@ class Analyst:
 
 
 def _similar(a: dict, b: dict) -> bool:
+    """Two samples agree on a finding when they cite the same source OR say much the same thing. Requiring both
+    was too strict: hotter samples paraphrase and cite different threads, and the vote erased good answers."""
     ids_a, ids_b = set(a.get("source_ids") or []), set(b.get("source_ids") or [])
     ta, tb = terms(str(a.get("statement", ""))), terms(str(b.get("statement", "")))
-    return bool(ids_a & ids_b) and bool(ta | tb) and len(ta & tb) / len(ta | tb) >= 0.35
+    return bool(ids_a & ids_b) or (bool(ta | tb) and len(ta & tb) / len(ta | tb) >= 0.3)
 
 
 def consensus(runs: Sequence[dict]) -> dict:

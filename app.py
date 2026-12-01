@@ -323,6 +323,13 @@ if len(idea.strip()) >= 8:
 go = st.button("Research this idea", type="primary", disabled=len(idea.strip()) < 8)
 idea = founder.with_answers(idea, answers)
 
+last = st.session_state.get("last_run")
+if not go and last and last.get("idea") == idea and Path(last["path"]).exists():
+    # Streamlit re-runs the script on every click: keep showing the run that just finished (its tabs and the
+    # experiment-results form need it) until the founder edits the idea or starts another run.
+    show(json.loads(Path(last["path"]).read_text()), last["stem"], Path(last["path"]))
+    st.stop()
+
 if not go:
     st.write("")
     cols = st.columns(3, gap="medium")
@@ -394,5 +401,8 @@ else:
         st.caption("Saved in the outputs folder: %s (+ -appendix.md and .json)" % box["saved"])
     if box.get("save_error"):
         st.warning("Automatic saving failed; use the download buttons. " + box["save_error"])
+    if box.get("stem"):
+        st.session_state["last_run"] = {"idea": idea, "stem": box["stem"],
+                                        "path": str(config.output_dir / (box["stem"] + ".json"))}
     show(box["result"].to_dict(), box.get("stem", "assessment"),
          config.output_dir / (box["stem"] + ".json") if box.get("stem") else None)

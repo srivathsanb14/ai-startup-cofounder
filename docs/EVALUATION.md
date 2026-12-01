@@ -83,13 +83,19 @@ and OLMo.
 rewritten, 1 new; 0 of 13 questions answered. An early matching rule paired two questions with the wrong drafts in
 this run (fixed; replayed reply now pairs correctly). Planner on vs off over several runs is not yet measured.
 
+**A bug that hid answers (fixed).** Self-consistency kept a finding only if another sample cited the same source
+*and* used similar wording. Hotter samples paraphrase and cite different threads, so on the most decisive questions
+(exactly where sampling runs) good findings were voted out: in one run Q-C2's samples were *answered, answered,
+insufficient*, and all three findings were dropped. Agreement now needs the same source *or* similar wording. Every
+agentic-layer number above was measured with the strict rule, so it understates the layer's answer rate.
+
 ## 2. Automated tests
 
 ```bash
 pytest -q
 ```
 
-119 tests, no network or model: evidence ledger and relevance gate, competitor identity, finding validation and
+121 tests, no network or model: evidence ledger and relevance gate, competitor identity, finding validation and
 question fit, economics, synthesis and verdict, publication gate, token fitting, time budget, checkpoints and resume,
 regenerating saved runs, and the full workflow with scripted models (including models that return invalid JSON, cite
 the wrong company or describe a product instead of customers). Two saved real runs in `tests/fixtures/` are used as

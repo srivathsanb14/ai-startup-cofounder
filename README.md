@@ -79,12 +79,12 @@ Web search works without keys (DuckDuckGo); `BRAVE_API_KEY` or `SEARXNG_URL` mak
 |---|---|
 | `startup_cofounder/` | The workflow (module map in [docs/DESIGN.md](docs/DESIGN.md#6-modules)) |
 | `app.py`, `.streamlit/` | Streamlit app |
-| `tests/` | 119 tests, no network or model needed (`pytest -q`) |
+| `tests/` | 121 tests, no network or model needed (`pytest -q`) |
 | `eval/` | Validator benchmark (incl. judges), model comparison table, demo cases on existing businesses, gold labels |
 | `scripts/` | Ollama setup, per-call GPU benchmark (`bench_models.py`), whole-run model comparison (`compare_models.py`), one-click run scripts |
 | `docs/` | [REPORT](docs/REPORT.md), [DESIGN](docs/DESIGN.md), [CONFIGURATION](docs/CONFIGURATION.md), [EVALUATION](docs/EVALUATION.md) |
 | `outputs/` | Example run of the climbing idea (memo, appendix, JSON); new runs are git-ignored |
-| `presentation/` | Final slides, demo video, project report (Word) |
+| `presentation/` | Final slides (.pptx and a PDF backup), demo video, project report (Word), presenter guide (script, speakers, timing, Q&A, checklist) |
 
 ## Course deliverables
 

@@ -50,6 +50,7 @@ class Config:
     question_repairs: int = 3  # per-question repair attempts per run (field-specific, measured)
     illustrative_projection: bool = False  # show a 5-year projection even when its inputs are not evidence-based
     # agentic layer (see docs/DESIGN.md, "Agentic layer")
+    question_planner: bool = True  # a model writes the idea's research questions (qplanner.py); code checks them
     decision_planner: bool = True  # order questions and repairs by how much each assumption can change the verdict
     decision_stop: bool = False  # skip questions that can no longer change the verdict (off: keep full coverage)
     verify_decisive: bool = True  # two-judge check of the findings that move the verdict
@@ -95,6 +96,7 @@ class Config:
             claim_check=env.get("CLAIM_CHECK", "1") != "0",
             question_repairs=max(0, int(env.get("QUESTION_REPAIRS", cls.question_repairs))),
             illustrative_projection=env.get("ILLUSTRATIVE_PROJECTION", "0") == "1",
+            question_planner=env.get("QUESTION_PLANNER", "1") != "0",
             decision_planner=env.get("DECISION_PLANNER", "1") != "0",
             decision_stop=env.get("DECISION_STOP", "0") == "1",
             verify_decisive=env.get("VERIFY_DECISIVE", "1") != "0",

@@ -54,6 +54,11 @@ def hypothesis_levels(hypotheses: Sequence, questions: Dict[str, dict]) -> Dict[
     return out
 
 
+def _price_word(price: dict) -> str:
+    return {"competitor_price": "what alternatives charge", "founder_plan": "the founder's planned price",
+            "evidence": "from observed payments"}.get(price["basis"], "a placeholder")
+
+
 def cross_checks(brief, qs: Dict[str, dict], levels: Dict[str, dict], competitors: Sequence[dict],
                  econ: dict) -> List[dict]:
     """Findings that only appear when the agents' results are read together."""
@@ -123,15 +128,13 @@ def cross_checks(brief, qs: Dict[str, dict], levels: Dict[str, dict], competitor
             "the $%.2f/month in the economics is %s." % (
                 levels["H-V1"]["contradicting"], "users" if brief.payer == "consumer" else "businesses",
                 " and %d indicate they would" % levels["H-V1"]["supporting"] if levels["H-V1"]["supporting"] else "",
-                price["value"], "what alternatives charge" if price["basis"] == "competitor_price" else
-                "a placeholder" if price["basis"] != "evidence" else "from observed payments"),
+                price["value"], _price_word(price)),
             "Test payment before building; plan for a lower price, a different payer or a stronger reason to pay.",
             5, ["H-V1"], levels["H-V1"]["finding_ids"])
     elif price["basis"] != "evidence" or lv("H-V1") in ("none", "weak"):
         add("X5", "Willingness to pay is unverified",
             "No evidence shows %s paying for this; the $%.2f/month used in the economics is %s." % (
-                "users" if brief.payer == "consumer" else "businesses", price["value"],
-                "what alternatives charge" if price["basis"] == "competitor_price" else "a placeholder"),
+                "users" if brief.payer == "consumer" else "businesses", price["value"], _price_word(price)),
             "Pricing must be treated as a hypothesis to test, not a plan; volumes below change with it.", 4,
             ["H-V1"], price.get("sources", []))
     # X6 market size vs break-even volume
