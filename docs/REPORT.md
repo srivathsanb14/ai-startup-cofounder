@@ -193,7 +193,7 @@ The worked example of the talk (`outputs/case-study.*`): one live run with Qwen 
    apps. Both judges re-read the two decisive claims and agreed.
 6. **Economics (code).** At the founder's $5 a month, a solo founder with $150 of monthly costs needs 86 paying users
    (about 2,100 active at a 4% paying share) and $3,300 to reach the next milestone.
-7. **Decision (code).** *Validate first*: the problem is supported, but switching, cold start and paying are not.
+7. **Decision (code).** *Test before building* (shown as "validate first" in older runs): the problem is supported, but switching, cold start and paying are not.
    Proceed if the first tests hit their pass lines; change the plan if people use it but won't pay; stop if few take
    part even when it is run by hand.
 8. **Action (code).** Run partner matching by hand at one gym for four weeks ($100-300) and build the app only if 30+

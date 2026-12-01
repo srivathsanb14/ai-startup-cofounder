@@ -86,7 +86,7 @@ div[data-testid="stTabs"] button p {font-size: .98rem; font-weight: 600;}
 st.markdown(CSS, unsafe_allow_html=True)
 
 E = html.escape
-VERDICTS = {"proceed": ("Proceed", "#237A60"), "validate_first": ("Validate first", "#C77612"),
+VERDICTS = {"proceed": ("Proceed", "#237A60"), "validate_first": ("Test before building", "#C77612"),
             "modify_concept": ("Modify the concept", "#C77612"), "abandon_current_approach": ("Rethink the approach", "#C2412F")}
 STATUS = {"answered": ("Answered", "ok"), "partial": ("Partly answered", "part"),
           "insufficient": ("Not enough evidence", "no")}
@@ -222,38 +222,41 @@ def show(data: dict, stem: str, path: Optional[Path] = None) -> None:
         if not ag:
             st.info("This run was made before the agentic layer existed.")
         else:
-            st.caption("How the agents decided what to do. Order of questions: always the one whose assumptions can "
-                       "most change the verdict (pivotality, 0-1). Skeptic: searches for evidence against the most "
-                       "decisive assumptions. Judges: re-read every finding that moves the verdict.")
+            plain_status = {"supported": "backed by its source", "partially_supported": "partly backed by its source",
+                            "explicit_assumption": "stated as an estimate", "unsupported": "not backed",
+                            "contradicted": "contradicted by its source"}
+            hyp = {h["id"]: h["statement"].replace("We believe that ", "").rstrip(".") for h in brief.get("hypotheses", [])}
+            qsd = model["questions"]
             steps = [e for e in ag.get("decisions", []) if e.get("asked") not in (None, "final")]
             if steps:
-                st.dataframe([{"step": e["step"], "asked": e["asked"], "verdict after": e["verdict_now"],
-                               "most decisive now": ", ".join("%s %.2f" % kv for kv in sorted(
-                                   e["pivotality"].items(), key=lambda kv: -kv[1])[:2])} for e in steps],
+                _html('<div class="eyebrow">The order the questions were asked</div>')
+                st.caption("Code asks first the question whose answer could change the recommendation most, and "
+                           "re-ranks after every answer.")
+                st.dataframe([{"#": e["step"], "Question": short((qsd.get(e["asked"]) or {}).get("question", e["asked"]), 110),
+                               "Tests the assumption that": short("; ".join(hyp.get(h, h) for h in (
+                                   qsd.get(e["asked"]) or {}).get("hypotheses", [])[:1]), 90)} for e in steps],
                              hide_index=True, use_container_width=True)
-            qsd = model["questions"]
             for sid in ag.get("skeptic", []):
                 q = qsd.get(sid) or {}
-                st.markdown("**Skeptic %s** · %s · %s" % (sid, q.get("status", ""), short(q.get("question", ""), 120)))
+                _html('<div class="eyebrow">Skeptic: looking for evidence against</div>')
+                claim = q.get("question", "").replace("What evidence suggests this is NOT true: ", "").rstrip(". ")
+                st.markdown("**Is there evidence against this: %s?**" % short(claim[:1].lower() + claim[1:], 150))
                 for f in q.get("findings") or []:
                     if f.get("role") == "finding":
-                        st.caption("%s (%s, %s)" % (short(f.get("text", ""), 200), f.get("stance"), f.get("status")))
+                        st.caption("%s (%s)" % (short(f.get("text", ""), 200), plain_status.get(f.get("status"), f.get("status"))))
             ver = ag.get("verification") or {}
             if ver.get("checked"):
-                st.markdown("**Judges** · %d decisive finding(s) checked · %s" % (ver["checked"], "; ".join(
-                    "%s: control %s" % (j["judge"], j["control"]) for j in ver.get("judges", []))))
+                _html('<div class="eyebrow">Judges: a second reading of the key claims</div>')
+                ok = all(j.get("control") in ("passed", "none") for j in ver.get("judges", []))
+                st.markdown("%d judge%s re-read the %d claim%s behind the recommendation%s. %s" % (
+                    len(ver.get("judges", [])), "s" if len(ver.get("judges", [])) != 1 else "", ver["checked"],
+                    "s" if ver["checked"] != 1 else "", (" and passed their hidden test" if ok else ""),
+                    ("They changed %d." % len(ver.get("changes", []))) if ver.get("changes") else "They agreed with all of them."))
                 for ch in ver.get("changes", []):
-                    st.caption("%s: %s → %s, stance %s → %s · %s" % (ch["finding"], ch["status_before"],
-                               ch["status_after"], ch["stance_before"], ch["stance_after"], ch["decision"]))
+                    st.caption("Changed: %s" % short(ch.get("text", ""), 180))
             for qid, c in (ag.get("consistency") or {}).items():
-                st.caption("Self-consistency %s: %d samples, kept %d, dropped %d (agreement %s)" % (
-                    qid, c["samples"], c["kept"], c["dropped"], c.get("agreement")))
-            for qid, e in (ag.get("escalations") or {}).items():
-                st.caption("Escalated %s to the larger model: %s → %s (%s kept)" % (
-                    qid, e["status_before"], e["status_after"], e["kept"]))
-            if (ag.get("lessons") or {}).get("records"):
-                st.caption("Lessons from %(records)d earlier run(s): %(promoted)d queries promoted, %(dropped)d skipped"
-                           % ag["lessons"])
+                st.caption("\u201C%s\u201D was asked %d times; %d finding(s) the answers agreed on were kept." % (
+                    short((qsd.get(qid) or {}).get("question", qid), 80), c["samples"], c["kept"]))
     with t_memo:
         d1, d2, d3 = st.columns(3)
         d1.download_button("Decision memo (.md)", memo, file_name=stem + "-memo.md", use_container_width=True)

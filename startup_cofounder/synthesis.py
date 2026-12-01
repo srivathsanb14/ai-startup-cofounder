@@ -198,10 +198,13 @@ def verdict(brief, levels: Dict[str, dict], checks: Sequence[dict], econ: dict) 
     elif all(lv(h) == "supported" for h in ("H-D1", "H-D2", "H-V1")) and econ.get("market_check"):
         v, why = "proceed", "problem, switching and payment are supported by independent evidence"
     else:
-        weak = ", ".join("%s: %s" % (h, lv(h)) for h in ("H-D1", "H-D2", "H-D3", "H-V1") if h in levels
-                         and lv(h) != "supported")
+        plain = {"H-D1": "that the problem is real", "H-D2": "that people would switch to it",
+                 "H-D3": "that enough people use it in the same place", "H-V1": "that people would pay"}
+        missing = [plain[h] for h in ("H-D1", "H-D2", "H-D3", "H-V1") if h in levels and lv(h) != "supported"]
+        weak = (", ".join(missing[:-1]) + (", or " if len(missing) > 2 else " or ") + missing[-1]) if len(missing) > 1 \
+            else (missing[0] if missing else "")
         if weak:
-            v, why = "validate_first", "the decisive assumptions are not yet supported by independent evidence (%s)" % weak
+            v, why = "validate_first", "independent evidence does not yet show %s" % weak
         else:
             v, why = "validate_first", ("the customer assumptions are supported, but the number of reachable customers "
                                         "has not been counted, so it is unknown whether break-even is achievable")

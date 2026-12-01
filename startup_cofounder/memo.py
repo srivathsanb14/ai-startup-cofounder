@@ -12,7 +12,7 @@ from typing import Dict, List, Optional
 from . import report, synthesis, validators
 from .text import money, short
 
-VERDICT_LABEL = {"proceed": "Proceed", "validate_first": "Validate first", "modify_concept": "Modify the concept",
+VERDICT_LABEL = {"proceed": "Proceed", "validate_first": "Test before building", "modify_concept": "Modify the concept",
                  "abandon_current_approach": "Abandon the current approach"}
 LEVEL_WORD = {"supported": "supported by independent evidence", "weak": "only weak or indirect evidence",
               "mixed": "mixed: independent evidence on both sides",
