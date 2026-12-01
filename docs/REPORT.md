@@ -56,7 +56,9 @@ The system is an **orchestrator-workers** design. A plain-Python orchestrator (`
 stages. Inside them, nine narrow agent roles each do one job through a single, schema-constrained call to Qwen 2.5 7B.
 Agents propose; code decides. No agent calls a tool, writes a number or picks the verdict itself.
 
-![Agent architecture: one orchestrator, nine narrow model roles, code in control](report/architecture.png)
+![Agent flow: the idea passes through four stages of agents (white) and code (grey) to the memo; amber arrows are the two loops](report/architecture.png)
+
+Read the figure left to right. White boxes are model agents and grey boxes are plain code. The amber arrows are the only two loops: the research planner proposing actions that code validates and runs, and code re-asking weak answers after the critic's review. Underneath, the evidence ledger is the one store every stage reads from and cites.
 
 **The agents.** Each role has its own mission, JSON schema and reply cap (`tokens.py`). It sees only what code gives
 it, and code checks its output before anything else uses it.
@@ -268,9 +270,9 @@ then gives a counting method instead of a number. Repairs rarely improved a ques
 Economics defaults are labelled rules of thumb. Results come from one idea; a second concept was run only on stub
 data.
 
-## 9. Presentation: 14 slides in about 9 minutes 50 seconds
+## 9. Presentation: 13 slides in about 9 minutes 25 seconds
 
-The talk follows the rubric in order and lands the takeaway before the 10-minute mark, with about 10 seconds to spare.
+The talk follows the rubric in order and lands the takeaway before the 10-minute mark, with about 35 seconds to spare.
 The deck is [presentation/Final_Presentation_AI_Startup_CoFounder.pptx](../presentation/Final_Presentation_AI_Startup_CoFounder.pptx);
 each slide's speaker notes carry its script and time.
 
@@ -280,16 +282,15 @@ each slide's speaker notes carry its script and time.
 | 2 | The problem, and who it's for | Problem and goal | 0:45 |
 | 3 | What success looks like (five goals) | Problem and goal | 0:30 |
 | 4 | Our solution | Problem and goal | 0:35 |
-| 5 | How it works (five steps) | Agent design | 0:40 |
-| 6 | The agents behind it: orchestrator, nine agents, the planner loop | Agent design: architecture | 0:55 |
-| 7 | Inside steps 3 and 4: the 11 questions and the checks | Agent design | 0:50 |
-| 8 | Following one idea, input to decision | Agent design: worked example | 0:50 |
-| 9 | Demo video | Evidence: demo | 1:00 |
-| 10 | Design choice: a small, local model | Agent design: one design choice | 0:45 |
-| 11 | Did it meet our goals? | Evidence: test and interpretation | 0:50 |
-| 12 | Ablation: 3B vs 7B | Evidence: test | 0:40 |
-| 13 | How a false claim got through | Evidence: one limitation | 0:45 |
-| 14 | Takeaway and questions | Close | 0:25 |
+| 5 | How it works: the agent flow (orchestrator, agents, both loops, evidence ledger) | Agent design: architecture | 1:05 |
+| 6 | Inside the research: the 11 questions, how evidence is gathered, the checks | Agent design | 0:55 |
+| 7 | Following one idea, input to decision | Agent design: worked example | 0:50 |
+| 8 | Demo video | Evidence: demo | 1:00 |
+| 9 | Design choice: a small, local model | Agent design: one design choice | 0:45 |
+| 10 | Did it meet our goals? | Evidence: test and interpretation | 0:50 |
+| 11 | Ablation: 3B vs 7B | Evidence: test | 0:40 |
+| 12 | How a false claim got through | Evidence: one limitation | 0:45 |
+| 13 | Takeaway and questions | Close | 0:25 |
 
 **Main takeaway.** One line in; a sourced, checked decision memo out, in about 20 minutes, free, on a laptop. Its
 weakness is meaning, not structure.
