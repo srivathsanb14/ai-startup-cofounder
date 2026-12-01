@@ -199,7 +199,10 @@ The worked example of the talk (`outputs/case-study.*`): one live run with Qwen 
 8. **Action (code).** Run partner matching by hand at one gym for four weeks ($100-300) and build the app only if 30+
    climbers take part each week, half of requests find a partner and 30% come back in week 3.
 
-One honest catch from this run: a finding says climbers *"in Pittsburgh"* rely on friends and classes, but its source
+Two honest catches from this run. The research planner never got a turn: the competitor step's fixed searches used
+its whole search budget, so the loop stopped before the planner could propose anything. We found this while checking
+the architecture slide against the run, and fixed it (fixed searches now leave room for up to two planner actions,
+with a test). and a finding says climbers *"in Pittsburgh"* rely on friends and classes, but its source
 is a general Reddit thread. The checks let it through because the claim's words match its source; this is the meaning
 problem of section 8.
 
@@ -442,12 +445,12 @@ then gives a counting method instead of a number. Repairs rarely improved a ques
 Economics defaults are labelled rules of thumb. Results come from one idea; a second concept was run only on stub
 data.
 
-## 9. Presentation: 14 slides in about 9 minutes 25 seconds, plus 4 backup slides
+## 9. Presentation: 12 slides in about 8 minutes 30 seconds, plus 6 backup slides
 
-The talk follows the rubric: the problem and goal, how the agents work and the design choice, then one case study
-that carries the rest: what had to be true, what the research found, the recommendation, the same run in the app,
-how it scored against our goals and where it still slips, and what each agent did. It closes with what we learned.
-The deck is
+The talk follows the rubric: the problem and goal; how the system works, with every agent's job and what it did in
+one real run; the design choice; one case study (the questions the planner wrote, then what the research found and
+what it recommends); the demo of the same run; how that run scored against our goals and where it slips; and what
+we learned. The deck is
 [presentation/Final_Presentation_AI_Startup_CoFounder.pptx](../presentation/Final_Presentation_AI_Startup_CoFounder.pptx);
 each slide's speaker notes carry its script and time.
 
@@ -457,17 +460,17 @@ each slide's speaker notes carry its script and time.
 | 2 | Founders can't check what a chatbot tells them | Problem and goal | 0:35 |
 | 3 | What success looks like (five goals) | Problem and goal | 0:25 |
 | 4 | Our solution: a co-founder that shows its work | Problem and goal | 0:25 |
-| 5 | Agents propose, code decides (the agent flow) | Agent design | 1:00 |
-| 6 | How each question is answered | Agent design | 0:40 |
+| 5 | Agents propose, code decides (the architecture) | Agent design | 1:00 |
+| 6 | Who does what, in one real run | Agent design | 1:00 |
 | 7 | Design choice: the smallest model that does the job | Agent design: one design choice | 0:45 |
-| 8 | Case study: what had to be true | Agent design: worked example | 0:40 |
-| 9 | Case study: what the research found | Agent design: worked example | 0:40 |
-| 10 | Case study: the recommendation | Agent design: worked example | 0:40 |
-| 11 | Demo: the same run in the app (63 s) | Evidence: demo | 1:05 |
-| 12 | Results: how the case study measured up, and where it slips | Evidence: test, interpretation, limitation | 0:45 |
-| 13 | What each agent did in the case study | Evidence: interpretation | 0:45 |
-| 14 | What we learned | Close | 0:40 |
-| B1-B4 | One model server; what a run costs; does a bigger model help?; business types and financial sources | Questions | - |
+| 8 | Case study: the questions the planner wrote, in the order asked | Agent design: worked example | 0:40 |
+| 9 | Case study: what it found, what it recommends | Agent design: worked example | 0:50 |
+| 10 | Demo: the same run in the app (63 s) | Evidence: demo | 1:05 |
+| 11 | Results: how the case study measured up, and where it slips | Evidence: test, interpretation, limitation | 0:45 |
+| 12 | What we learned | Close | 0:40 |
+
+Backups, titled by the question they answer: one model or many; what a run costs; would a bigger model help; other
+kinds of business and financial sources; how each finding is checked; do the agents actually help.
 
 **What we learned.** Small models work if the questions are small. Evidence, not the model, is the bottleneck, so
 the honest output is a cheap test. Measure your own safeguards: our agreement vote was quietly deleting good answers

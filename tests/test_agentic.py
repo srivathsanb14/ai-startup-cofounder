@@ -195,6 +195,7 @@ def test_pipeline_records_every_agentic_decision(agentic_run):
     assert ag["settings"]["second_judge_model"] == "judge-2"
     roles = {t["role"] for t in agentic_run["trace"] if t.get("type") == "llm_call"}
     assert {"analyst", "skeptic"} <= roles
+    assert "planner" in roles  # the research planner gets a turn: fixed searches leave it budget
 
 
 def test_skeptic_findings_count_towards_their_hypothesis(agentic_run):

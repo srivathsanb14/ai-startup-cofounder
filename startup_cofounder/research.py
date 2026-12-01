@@ -249,8 +249,11 @@ class SectionResearcher:
             return time.monotonic() - started > self.limits.seconds or self.deadline() < 5
 
         searches = 0
+        # leave room for the planner: fixed searches must not use the whole budget, or the loop never gets a turn
+        seed_cap = self.limits.searches - (min(2, self.limits.planner_calls) if planner is not None else 0)
+        seed_cap = max(1, seed_cap)
         for q in seeds:
-            if searches >= self.limits.searches or out_of_time():
+            if searches >= seed_cap or out_of_time():
                 break
             if norm_query(q.text) in {norm_query(t) for t in tried}:
                 continue
@@ -264,7 +267,7 @@ class SectionResearcher:
             searches += 1
             if n == 0:  # zero relevant results: try a reformulation instead of moving on blindly
                 alt = reformulate(q.text, self.book.frame, searches, tried)
-                if alt and searches < self.limits.searches:
+                if alt and searches < seed_cap:
                     if self._search(res, tool, alt, "reformulated") < 0:
                         break
                     tried.append(alt)
