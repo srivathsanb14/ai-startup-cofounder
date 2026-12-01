@@ -508,6 +508,15 @@ class Pipeline:
         if model_on and cfg.question_planner and self._research_available():
             raw_plan = r.stage("qplan", lambda: self._qplan(b, qs))
             qs, qplan_log = qplanner.merge(b, qs, raw_plan if isinstance(raw_plan, dict) else None)
+            left = qplanner.leftovers(qs)
+            if left and self._research_available():  # one narrower pass for the drafts the planner skipped
+                raw2 = r.stage("qplan2", lambda: self._qplan(b, left))
+                qs, log2 = qplanner.merge(b, qs, raw2 if isinstance(raw2, dict) else None, max_new=0)
+                for k in ("rewritten", "added", "rejected"):
+                    qplan_log[k] = qplan_log.get(k, []) + log2.get(k, [])
+                qplan_log["proposed"] = qplan_log.get("proposed", 0) + log2.get("proposed", 0)
+                qplan_log["second_pass"] = [q.id for q in left]
+            qplan_log["fallback"] = [q.id for q in qplanner.leftovers(qs)]
             bd["hypotheses"] = [h.to_dict() for h in b.hypotheses]
             self._emit("pipeline", "planning", "question planner: %d rewritten, %d new, %d rejected" % (
                 len(qplan_log.get("rewritten", [])), len(qplan_log.get("added", [])),

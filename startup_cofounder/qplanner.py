@@ -76,12 +76,12 @@ def _question_ok(text: str) -> bool:
     return 8 <= words <= 30 and text.rstrip().endswith("?") and text.count("?") == 1 and not TWO_PART.search(text)
 
 
-def merge(brief, catalogue: Sequence, raw: Optional[dict]) -> Tuple[List, dict]:
+def merge(brief, catalogue: Sequence, raw: Optional[dict], max_new: int = MAX_NEW) -> Tuple[List, dict]:
     """Return (questions to research, log). Never fewer assumptions covered than the catalogue."""
     qs = [copy.deepcopy(q) for q in catalogue]
     by_id = {q.id: q for q in qs}
     for q in qs:
-        q.origin = "catalogue"
+        q.origin = getattr(q, "origin", "catalogue") or "catalogue"  # a second pass keeps earlier rewrites
     hyp_ids = {h.id for h in brief.hypotheses}
     log = {"proposed": 0, "rewritten": [], "added": [], "rejected": []}
     items = (raw or {}).get("questions") if isinstance((raw or {}).get("questions"), list) else []
@@ -93,6 +93,10 @@ def merge(brief, catalogue: Sequence, raw: Optional[dict]) -> Tuple[List, dict]:
             continue
         log["proposed"] += 1
         text = " ".join(str(it.get("question", "")).split())
+        two = TWO_PART.search(text)
+        if two:  # keep the model's first question and drop the tacked-on second part ("..., and what ...?")
+            text = text[:two.start()].rstrip(" ,;") + "?"
+            log["trimmed"] = log.get("trimmed", 0) + 1
         hid = str(it.get("hypothesis", "")).strip().upper()
         queries = []
         for s_ in it.get("searches") or []:
@@ -116,10 +120,11 @@ def merge(brief, catalogue: Sequence, raw: Optional[dict]) -> Tuple[List, dict]:
 
     assign = {}
     for i, v in enumerate(valid):  # explicit, valid "replaces" first
-        if v["target"] in by_id and v["target"] not in assign.values() and v["hid"] in by_id[v["target"]].hypotheses:
+        if v["target"] in by_id and v["target"] not in assign.values() and v["hid"] in by_id[v["target"]].hypotheses \
+                and by_id[v["target"]].origin == "catalogue":
             assign[i] = v["target"]
     pairs = sorted(((score(v, q), i, q.id) for i, v in enumerate(valid) if i not in assign
-                    for q in qs if v["hid"] in q.hypotheses), key=lambda x: -x[0])
+                    for q in qs if v["hid"] in q.hypotheses and q.origin == "catalogue"), key=lambda x: -x[0])
     for sc, i, qid in pairs:  # then the best remaining matches, one question per draft
         if i not in assign and qid not in assign.values():
             assign[i] = qid
@@ -136,16 +141,22 @@ def merge(brief, catalogue: Sequence, raw: Optional[dict]) -> Tuple[List, dict]:
             base.origin = "model-rewritten"
             log["rewritten"].append(base.id)
             continue
-        if new_n >= MAX_NEW:
-            log["rejected"].append({"question": v["text"][:120], "reason": "more than %d new questions" % MAX_NEW})
+        if new_n >= max_new:
+            log["rejected"].append({"question": v["text"][:120], "reason": "more than %d new questions" % max_new})
             continue
         model_q = next((q for q in catalogue if v["hid"] in q.hypotheses), None)
+        if model_q is None:  # an assumption without a template (the founder's own): rules of the same kind
+            kind = next((h.category for h in brief.hypotheses if h.id == v["hid"]), "desirability")
+            main = {"desirability": "H-D1", "viability": "H-V1", "feasibility": "H-F1"}.get(kind, "H-D1")
+            model_q = next((q for q in catalogue if main in q.hypotheses), None)
         if model_q is None:
             log["rejected"].append({"question": v["text"][:120], "reason": "no catalogue rules for %s" % v["hid"]})
             continue
         new_n += 1
         nq = copy.deepcopy(model_q)
-        nq.id, nq.text, nq.hypotheses = "Q-N%d" % new_n, v["text"], [v["hid"]]
+        nq.id = next("Q-N%d" % k for k in range(1, 99) if "Q-N%d" % k not in by_id)
+        by_id[nq.id] = nq
+        nq.text, nq.hypotheses = v["text"], [v["hid"]]
         nq.queries = [("web_search", q) for q in v["queries"][:3]]
         nq.disconfirm = [("web_search", v["against"])] if v["against"] else []
         nq.keywords = sorted(terms(v["text"]) | terms(" ".join(v["queries"])))[:20]
@@ -157,3 +168,8 @@ def merge(brief, catalogue: Sequence, raw: Optional[dict]) -> Tuple[List, dict]:
         log["added"].append(nq.id)
     log["questions"] = len(qs)
     return qs, log
+
+
+def leftovers(qs: Sequence) -> List:
+    """Catalogue questions the planner has not rewritten yet (sent back for a second, narrower pass)."""
+    return [q for q in qs if getattr(q, "origin", "catalogue") == "catalogue"]

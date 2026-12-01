@@ -96,16 +96,13 @@ assumption must keep at least one question, and each question inherits the check
 (what a finding must mention, which sources count, whether it must be local). A built-in catalogue of question
 templates is the fallback when the planner fails or leaves an assumption uncovered.
 
-In the latest live run (`outputs/climbing-agentic.*`) the planner proposed 10 questions and code rejected none: 9
-replaced catalogue drafts and 1 was new (*"How many adult indoor climbers in Pittsburgh regularly visit the same gyms at
-the same times?"*); the drafts for competitor prices, team costs and failed products were kept. The 7B planner rarely
-says which draft it improves, and our first matching rule (in order, counting words every question shares) paired two
-questions with the wrong drafts in that run. Code now matches all questions at once, best fit first, ignoring words
-common to every question, and a replay of the same reply gives the right pairs. Runs with the planner first answered nothing, which led us to two
-bugs. The planner's searches were full sentences, and rewritten questions grew the search budget and kept checking
-rules written for the old wording; and, separately, the self-consistency vote erased good answers (below). After
-fixing both, on frozen evidence, the planner-off run answered 1 of 12 questions (2 usable findings) and the planner-on
-run 2 of 12 (4). One run each, so a first look, but the model-written questions no longer cost answers.
+The planner rarely says which draft it improves, and often writes two-part questions. Code therefore matches every
+question to its closest draft for the same assumption, trims a tacked-on second part (*"..., and what are their
+drawbacks?"*), and sends any drafts it skipped back to the planner for one narrower second pass. In the case-study run
+the planner wrote 12 of the 13 questions. Getting there took fixes we found by measuring: the planner's first searches
+were full sentences, rewritten questions grew the search budget, and the self-consistency vote erased good answers
+(section 8). With those fixed, on frozen evidence, the planner-off run answered 1 of 12 questions and the planner-on run
+2 of 12; one run each, so a first look.
 
 **Control flow: four loops, each bounded and each with code in charge.**
 
@@ -174,37 +171,37 @@ local), and a finding whose passage did not say what it claimed was demoted to u
 climbers already find partners for free on Reddit and Meetup, but stated it as an estimate rather than a cited fact,
 so it did not count.
 
-## 4. Agent design: one idea from input to decision
+## 4. Case study: one idea from input to decision
 
-The climbing idea ends in *validate first*, with one cheap experiment to run before building anything. Numbers below
-come from the full Qwen 2.5 7B run (22 minutes, 26 model calls); the example searches come from the run recorded in
-the demo.
+The worked example of the talk (`outputs/case-study.*`): one live run with Qwen 2.5 7B and 14B as second judge,
+5.4 minutes and 36 model calls on an Apple M5. The demo video shows this same run in the app.
 
-1. **Input.** *"A social app that helps adult indoor climbers in Pittsburgh find compatible climbing partners based on
-   gym, availability, experience and discipline."*
-2. **Read the idea (model, 1 call).** The model restates the idea; code rejects any restatement that adds
-   concept-changing words such as "dating" or "marketplace". Code then builds an assumptions map of 9 hypotheses,
-   ranked by importance. The riskiest: the need is real, climbers will pay, and enough of them use one gym at the
-   same time.
-3. **Find competitors (model + search).** Candidate names must appear in the retrieved evidence, and a name counts
-   only when sources show it with the product category. The run kept six partner-finding apps, including Gora,
-   onBelay and Mountain Project's partner finder.
-4. **Research questions (one model call each).** The idea became 11 questions: customer, money, market and reach,
-   build and risk. For *"How do climbers find partners today?"* code searched, among others, "how do you find people
-   to climb with reddit" (8 of 8 results relevant) and a disconfirming query, "find people to climb with works fine
-   without an app".
-5. **Check the evidence (code).** Findings that fail any check are dropped or marked (section 6). The
-   partner-finding question was answered: climbers use Reddit threads and Meetup groups. The willingness-to-pay
-   question had no usable evidence, so the memo says so instead of guessing.
-6. **Economics (code).** With no price evidence, the price is an $8/month placeholder, labelled as such. A solo
-   founder with $150 a month of costs needs about 35 paying users (873 active, at a 4% paying share) and about $3,300
-   to reach the next milestone.
-7. **Decision (code).** *Validate first*: the decisive assumptions (enough climbers in one place; willingness to pay)
-   have no independent evidence yet. Proceed if the experiments pass; modify if people use it but won't pay; stop if
-   few take part even when it is run by hand.
-8. **Action.** Code picks the riskiest untested assumption and fills a test template: pair climbers by hand at one gym
-   for 4 weeks, for $100-300. Build the app only if 30+ climbers take part each week, at least 50% of requests find a
-   partner, and at least 30% return in week 3.
+1. **Input.** *"A social app that helps adult indoor climbers in Pittsburgh find compatible climbing partners based
+   on gym, availability, experience and discipline."* The app noticed the founder had not said who pays and asked;
+   the answer, *climbers, $5 a month*, was added in the founder's words.
+2. **Assumptions (model + code).** The brief agent restated the idea; code built nine assumptions and scored how much
+   each could change the verdict: the problem being real 1.00 (it can decide the verdict on its own), paying 0.25,
+   market size 0.25, switching 0.125.
+3. **Competitors (model + search).** Grimpar and MyClimb were kept as direct competitors (free; MyClimb's premium is
+   $5 a month), forums and groups as a free substitute. The fact-checker passed its hidden control item.
+4. **Questions (model, checked by code).** The planner wrote 12 of the 13 questions, for example *"How often do adult
+   indoor climbers in Pittsburgh experience difficulty in finding compatible climbing partners?"*; one used a
+   fallback. Code asked the problem question first.
+5. **Evidence (models, checked by code).** The problem looks real: on Reddit, climbers describe needing a "deep bench"
+   of partners, though many join classes in pairs. No source showed climbers paying, or how many climb in Pittsburgh,
+   and the memo says so. The skeptic's counterpoint: people often find partners through friends and classes, not
+   apps. Both judges re-read the two decisive claims and agreed.
+6. **Economics (code).** At the founder's $5 a month, a solo founder with $150 of monthly costs needs 86 paying users
+   (about 2,100 active at a 4% paying share) and $3,300 to reach the next milestone.
+7. **Decision (code).** *Validate first*: the problem is supported, but switching, cold start and paying are not.
+   Proceed if the first tests hit their pass lines; change the plan if people use it but won't pay; stop if few take
+   part even when it is run by hand.
+8. **Action (code).** Run partner matching by hand at one gym for four weeks ($100-300) and build the app only if 30+
+   climbers take part each week, half of requests find a partner and 30% come back in week 3.
+
+One honest catch from this run: a finding says climbers *"in Pittsburgh"* rely on friends and classes, but its source
+is a general Reddit thread. The checks let it through because the claim's words match its source; this is the meaning
+problem of section 8.
 
 ## 5. Design choice: an open model, run locally, with small calls
 
@@ -349,10 +346,10 @@ rate varying from 0 to 4 across runs, this does not show that either size is bet
 not a free upgrade on a laptop. The same script runs twelve open models (Llama, Mistral, Gemma, Qwen 3, Phi-4,
 Granite, OLMo) on a bigger machine.
 
-**Test 7: demo.** A 63-second screen recording of the app
+**Test 7: demo.** A 63-second screen recording of the case-study run in the app
 ([presentation/Demo_AI_Startup_CoFounder.mp4](../presentation/Demo_AI_Startup_CoFounder.mp4)): typing the idea; the app
 asking who pays and the founder's answer ($5 a month); the research starting; a fast-forward card; then the finished
-run of that exact idea (`outputs/qp-on.*`, 4.8 minutes on an Apple M5): the recommendation, questions marked as
+run of that exact idea (`outputs/case-study.*`, 5.4 minutes on an Apple M5): the recommendation, questions marked as
 written or rewritten by the planner with their sources, the Agent decisions tab (question order, skeptic, judges) and
 the experiments, priced at the founder's $5, with the form for recording results.
 
@@ -428,31 +425,31 @@ then gives a counting method instead of a number. Repairs rarely improved a ques
 Economics defaults are labelled rules of thumb. Results come from one idea; a second concept was run only on stub
 data.
 
-## 9. Presentation: 14 slides in about 9 minutes 45 seconds, plus 2 backup slides
+## 9. Presentation: 15 slides in about 9 minutes 40 seconds, plus 4 backup slides
 
-The talk follows the rubric in order and lands the takeaway before the 10-minute mark, with about 15 seconds to spare.
-Each title states the slide's point, so the titles alone tell the story. The deck is
+The talk follows the rubric: problem and goal, how the agents work, a three-slide case study with the demo of the same
+run, then results, what the agents add and the main limitation. Each title states the slide's point. The deck is
 [presentation/Final_Presentation_AI_Startup_CoFounder.pptx](../presentation/Final_Presentation_AI_Startup_CoFounder.pptx);
 each slide's speaker notes carry its script and time.
 
 | # | Slide | Rubric part | Time |
 | --- | --- | --- | --- |
 | 1 | Title | Intro | 0:20 |
-| 2 | Founders can't check what a chatbot tells them | Problem and goal | 0:40 |
-| 3 | Success: a first pass a founder can trust | Problem and goal | 0:30 |
-| 4 | Our solution: a co-founder that shows its work | Problem and goal | 0:30 |
-| 5 | Agents propose, code decides (the agent flow) | Agent design: architecture | 1:05 |
-| 6 | The model asks, code checks (questions, evidence, checks) | Agent design | 0:45 |
-| 7 | One idea, from a sentence to a decision | Agent design: worked example | 0:45 |
-| 8 | Demo video (63 seconds) | Evidence: demo | 1:05 |
-| 9 | Design choice: an open model, not GPT or Claude | Agent design: one design choice | 0:45 |
-| 10 | A run costs $0 and about five minutes (tokens, time, GPU, instances) | Evidence: cost | 0:40 |
-| 11 | 4 of 5 goals met, and the miss matters most | Evidence: test and interpretation | 0:40 |
-| 12 | The agents change which evidence counts (two experiments on frozen evidence) | Evidence: tests | 0:55 |
-| 13 | How a false claim still gets through | Evidence: one limitation | 0:40 |
-| 14 | Takeaway and questions | Close | 0:25 |
-| B1 | Backup: one model server, many roles | Questions | - |
-| B2 | Backup: business types and financial sources | Questions | - |
+| 2 | Founders can't check what a chatbot tells them | Problem and goal | 0:35 |
+| 3 | What success looks like (five goals) | Problem and goal | 0:25 |
+| 4 | Our solution: a co-founder that shows its work | Problem and goal | 0:25 |
+| 5 | Agents propose, code decides (the agent flow) | Agent design | 1:00 |
+| 6 | How each question is answered (evidence and checks) | Agent design | 0:40 |
+| 7 | Case study: what did we need to find out? | Agent design: worked example | 0:40 |
+| 8 | Case study: what the evidence showed | Agent design: worked example | 0:45 |
+| 9 | Case study: the decision and the next step | Agent design: worked example | 0:40 |
+| 10 | Demo: the same idea in the app (63 s) | Evidence: demo | 1:05 |
+| 11 | Design choice: an open model, not GPT or Claude | Agent design: one design choice | 0:40 |
+| 12 | Results: four goals met, one improving | Evidence: test and interpretation | 0:40 |
+| 13 | What the agents add (four concrete examples) | Evidence: interpretation | 0:45 |
+| 14 | How a false claim still gets through | Evidence: one limitation | 0:35 |
+| 15 | Takeaway and questions | Close | 0:25 |
+| B1-B4 | One model server; what a run costs; does a bigger model help?; business types and financial sources | Questions | - |
 
 **Main takeaway.** One line in; a sourced, checked decision memo out, in about five minutes, free, on a laptop.
 Agents propose, code decides, and the agents argue with each other before anything reaches the founder. The remaining
@@ -554,14 +551,14 @@ scripts/setup_ollama.sh --model qwen2.5:7b-instruct
 streamlit run app.py
 ```
 
-The command line is `python -m startup_cofounder "your idea"`; `pytest -q` runs the 121 tests and
+The command line is `python -m startup_cofounder "your idea"`; `pytest -q` runs the 123 tests and
 `python eval/validator_benchmark.py` the check benchmark.
 
 | Path | Contents |
 | --- | --- |
 | `startup_cofounder/` | The workflow: orchestrator, agents, checks, economics, report |
 | `app.py` | Streamlit app |
-| `tests/` | 121 tests, no network or model |
+| `tests/` | 123 tests, no network or model |
 | `eval/` | Validator benchmark, demo cases on existing businesses, gold labels |
 | `outputs/` | Example run of the climbing idea: memo, evidence appendix and full JSON |
 | `docs/` | DESIGN, CONFIGURATION, EVALUATION, this report |

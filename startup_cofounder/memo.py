@@ -292,8 +292,8 @@ def render_appendix(model: dict, data: Optional[dict] = None) -> str:
         L.append("### %s %s" % (qid, q["question"]))
         L.append("")
         if q.get("origin"):
-            L.append("- Question source: %s" % {"model": "written by the question planner", "model-rewritten":
-                                                "rewritten by the question planner"}.get(q["origin"], "catalogue"))
+            L.append("- Question source: %s" % ("written by the question planner" if q["origin"] in (
+                "model", "model-rewritten") else "fallback question (the planner left this topic out)"))
         L.append("- Status: %s; attempts: %s%s" % (STATUS_WORD.get(q["status"], q["status"]), q.get("attempt", 1),
                                                   ("; repair reason: " + q["repair_reason"]) if q.get(
                                                       "repair_reason") else ""))

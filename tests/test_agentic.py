@@ -343,3 +343,32 @@ def test_the_founders_planned_price_is_used_and_labelled_as_a_plan():
     assert "9.99" in p["rationale"]
     wtp = [{"id": "Q-W1-F1", "text": "Climbers said they would pay $4 a month", "passage": ""}]
     assert economics.price_assumption("consumer", wtp, [], "pay 5 dollars")["basis"] == "evidence"
+
+
+def test_a_second_planner_pass_covers_skipped_drafts_and_keeps_earlier_rewrites():
+    from startup_cofounder import qplanner
+    b = build_brief(CLIMB, None)
+    first = {"questions": [{"replaces": "Q-C1", "hypothesis": "H-D1", "question": "How often do Pittsburgh climbers "
+                            "fail to find a partner for a planned gym session?", "searches": ["no climbing partner gym"]}]}
+    qs, _ = qplanner.merge(b, catalog(b, []), first)
+    left = qplanner.leftovers(qs)
+    assert "Q-C1" not in [q.id for q in left] and "Q-W1" in [q.id for q in left]
+    second = {"questions": [{"replaces": "Q-W1", "hypothesis": "H-V1", "question": "Would Pittsburgh climbers pay a "
+                             "small monthly fee for partner matching?", "searches": ["pay for climbing app"]},
+                            {"replaces": "NEW", "hypothesis": "H-D1", "question": "Is this an extra question the second "
+                             "pass should not add?", "searches": ["extra question test"]}]}
+    qs2, log2 = qplanner.merge(b, qs, second, max_new=0)
+    by = {q.id: q for q in qs2}
+    assert by["Q-C1"].origin == "model-rewritten" and by["Q-W1"].origin == "model-rewritten"
+    assert not log2["added"] and len(qs2) == len(qs)
+
+
+def test_a_two_part_question_is_trimmed_to_its_first_question():
+    from startup_cofounder import qplanner
+    b = build_brief(CLIMB, None)
+    raw = {"questions": [{"replaces": "Q-C2", "hypothesis": "H-D1", "question": "What methods do adult indoor "
+                          "climbers in Pittsburgh currently use to find climbing partners, and what are their drawbacks?",
+                          "searches": ["find climbing partner pittsburgh reddit"]}]}
+    qs, log = qplanner.merge(b, catalog(b, []), raw)
+    q = next(x for x in qs if x.id == "Q-C2")
+    assert q.origin == "model-rewritten" and q.text.endswith("climbing partners?") and log["trimmed"] == 1

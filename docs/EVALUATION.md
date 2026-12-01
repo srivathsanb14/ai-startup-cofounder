@@ -95,7 +95,7 @@ agentic-layer number above was measured with the strict rule, so it understates 
 pytest -q
 ```
 
-121 tests, no network or model: evidence ledger and relevance gate, competitor identity, finding validation and
+123 tests, no network or model: evidence ledger and relevance gate, competitor identity, finding validation and
 question fit, economics, synthesis and verdict, publication gate, token fitting, time budget, checkpoints and resume,
 regenerating saved runs, and the full workflow with scripted models (including models that return invalid JSON, cite
 the wrong company or describe a product instead of customers). Two saved real runs in `tests/fixtures/` are used as

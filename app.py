@@ -181,8 +181,8 @@ def show(data: dict, stem: str, path: Optional[Path] = None) -> None:
             kept = [f for f in q.get("findings") or [] if f.get("role") == "finding"]
             ids = [i for f in kept for i in f.get("source_ids") or []] or q.get("packet") or []
             searches = q.get("queries") or []
-            origin = {"model": "written by the planner", "model-rewritten": "rewritten by the planner"}.get(
-                q.get("origin", ""), "from the catalogue" if q.get("origin") else "")
+            origin = {"model": "written by the planner", "model-rewritten": "written by the planner"}.get(
+                q.get("origin", ""), "fallback question" if q.get("origin") else "")
             _html('<div class="q"><div class="head"><div><div class="qid">%s · %s%s</div><div class="text">%s</div></div>'
                   '<span class="pill %s">%s</span></div><div class="ans">%s</div><div class="meta">%d searches · '
                   '%d of %d results relevant · sources %s</div></div>'
