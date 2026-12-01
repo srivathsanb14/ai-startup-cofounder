@@ -206,14 +206,16 @@ with a test). and a finding says climbers *"in Pittsburgh"* rely on friends and 
 is a general Reddit thread. The checks let it through because the claim's words match its source; this is the meaning
 problem of section 8.
 
-## 5. Design choice: the smallest model that does the job
+## 5. Design choice: research that runs on your own laptop
 
-We run Qwen 2.5 7B Instruct, an open model, on the founder's own laptop through Ollama, instead of calling a frontier
-model such as GPT or Claude. A founder brainstorming ideas may well be happy to use GPT or Claude, so privacy is not
-our main argument. The reasons that decided it:
+The whole research assistant runs on the founder's own device: every agent, every check and the memo, on an open
+model (Qwen 2.5 7B Instruct through Ollama). The idea, the evidence packets and every model answer stay on the
+laptop; the only thing that leaves it is short web searches. No model provider sees or stores what the founder is
+working on, and there is no account, API key or bill. A small local model can do this job for the reasons below.
 
 | Reason | What it means here | Evidence from this project |
 | --- | --- | --- |
+| Nothing goes to a third party | The founder's idea and the model's reading of the evidence never leave the device; only search queries do | The model server is `localhost:11434`; the only outbound traffic is search queries and downloads of public pages |
 | The job is narrow | Each model call answers one question from at most six snippets and fills in a short form. Code does the reasoning, the arithmetic and the verdict, so the model never needs frontier-level reasoning | Every 7B call in our recorded runs returned valid JSON on the first try; the case study used 36 calls of this kind |
 | Bigger wasn't better here | A larger model is slower on a laptop and, on our tests, not clearly better at this job | On the same cached evidence, 14B answered 2 of 12 questions in 10.3 minutes against 7B's 4 of 12 in 4.9; 3B accepted two claims its sources did not support (12 vs 20 of 27 on our rubric) |
 | Evidence is the limit | The questions that matter most, whether people will pay and how many customers there are, are rarely answered by free web search. A smarter reader cannot read evidence that is not there | In the case study, no source answered either question; the memo turns them into experiments |
@@ -221,8 +223,8 @@ our main argument. The reasons that decided it:
 | It was our brief | The project proposal committed to "open-source LLMs (Llama/Qwen) with a small tool library" and free tools | README, course deliverables |
 | No lock-in | A hosted model is a two-setting change (`LLM_BASE_URL`, `LLM_MODEL`), and every check still runs | `llm.OpenAICompatLLM` |
 
-Cost is not the argument either: a run uses 20,000-40,000 tokens, which costs cents on an API. Privacy is a side
-benefit: the idea, the evidence and every model reply stay on the founder's machine.
+Cost is not the argument: a run uses 20,000-40,000 tokens, which costs cents on an API. The argument is that the
+research happens on the founder's own device, and a small model is enough to do it there.
 
 **Why Qwen 2.5 7B among open models.**
 
@@ -462,7 +464,7 @@ each slide's speaker notes carry its script and time.
 | 4 | Our solution: a co-founder that shows its work | Problem and goal | 0:25 |
 | 5 | Agents propose, code decides (the architecture) | Agent design | 1:00 |
 | 6 | Who does what, in one real run | Agent design | 1:00 |
-| 7 | Design choice: the smallest model that does the job | Agent design: one design choice | 0:45 |
+| 7 | Design choice: research that runs on your own laptop | Agent design: one design choice | 0:45 |
 | 8 | Case study: the questions the planner wrote, in the order asked | Agent design: worked example | 0:40 |
 | 9 | Case study: what it found, what it recommends | Agent design: worked example | 0:50 |
 | 10 | Demo: the same run in the app (63 s) | Evidence: demo | 1:05 |
@@ -493,11 +495,11 @@ verdict is conditional, and the experiments exist to find out.
 is common for an idea with no users. *Proceed* requires independent support for the problem, switching and payment.
 The memo also says exactly what would flip the verdict.
 
-**Why not just use GPT or Claude?** A founder might, and it is a two-setting change. We chose the smallest model
-that does the job: each call is a narrow form-filling task while code does the reasoning; in our test the 14B model
-answered fewer questions and took twice as long, so bigger was not better here; and the real limit is evidence, since
-free search rarely says whether people will pay, which no model can fix. Open weights also keep our measurements
-repeatable, and open models were our brief.
+**Why not just use GPT or Claude?** Because the research runs on the founder's own laptop: the idea and every model
+answer stay on the device, and only short searches go out. A small model is enough for that: each call is a narrow
+form-filling task while code does the reasoning, and in our test the 14B model answered fewer questions and took
+twice as long. Open weights also keep our results repeatable, and open models were our brief. Anyone who prefers GPT
+or Claude can switch with two settings; every check still runs.
 
 **Is 7B really better than 3B?** On our one comparison, yes: 20 vs 12 of 27, and no unsupported claims. But it is one
 run per model, scored by us, with live searches 14 minutes apart. A fair test would freeze the evidence and run each
