@@ -4,17 +4,17 @@
 
 Read as: *A social app that helps adult indoor climbers in Pittsburgh find compatible climbing partners based on gym, availability, experience and discipline* for **Adult indoor climbers** in Pittsburgh; stage: **idea**; paying customer: **users**; archetype: **Consumer app (freemium / IAP)**.
 
-## 1. Recommendation: Validate first
+## 1. Recommendation: Test before building
 
-**Why:** The decisive assumptions are not yet supported by independent evidence (H-D2: none, H-D3: none, H-V1: weak).
+**Why:** Independent evidence does not yet show that the problem is real, that people would switch to it, that enough people use it in the same place, or that people would pay.
 
 **Key findings and what they mean**
 
 1. **The product only works with local density (cold start).** The idea depends on several Adult indoor climbers using it at the same gym and time; usefulness for the first users depends on that. *Implication:* Launch must concentrate on one gym or group and seed activity manually; distribution and the MVP scope must be designed for this, and break-even (2,143 active users in the base scenario) comes much later than usefulness.
-2. **Free alternatives set the price anchor.** Grimpar, MyClimb, Online forums and community groups are free to use or download, at least in a basic version. *Implication:* A paid product must deliver something these free options do not; the realistic model is freemium or a different payer (e.g. venues or businesses), and the price used in the economics is unproven.
-3. **Differentiation from direct competitors is unproven.** Grimpar, MyClimb already address the same need; no evidence shows why Adult indoor climbers would switch. *Implication:* The founder needs a specific reason to switch (a job the incumbents do badly) before investing in the build.
-4. **Willingness to pay is unverified.** No evidence shows users paying for this; the $5.00/month used in the economics is the founder's planned price. *Implication:* Pricing must be treated as a hypothesis to test, not a plan; volumes below change with it.
-5. **Reachable market is unknown.** No count of Adult indoor climbers in Pittsburgh was found, so the base scenario's break-even of 2,143 active users cannot be checked against the market. *Implication:* Count the reachable customers bottom-up before assuming any customer base; the financials assume none.
+2. **The customer problem is not yet evidenced.** No independent source shows how often Adult indoor climbers run into 'Finding compatible climbing partners' or how much it matters to them. *Implication:* This is the first thing to establish: it decides whether the rest of the analysis matters.
+3. **Free alternatives set the price anchor.** Grimpar, Online forums and community groups are free to use or download, at least in a basic version. *Implication:* A paid product must deliver something these free options do not; the realistic model is freemium or a different payer (e.g. venues or businesses), and the price used in the economics is unproven.
+4. **Differentiation from direct competitors is unproven.** Grimpar, MyClimb already address the same need; no evidence shows why Adult indoor climbers would switch. *Implication:* The founder needs a specific reason to switch (a job the incumbents do badly) before investing in the build.
+5. **Willingness to pay is unverified.** No evidence shows users paying for this; the $5.00/month used in the economics is the founder's planned price. *Implication:* Pricing must be treated as a hypothesis to test, not a plan; volumes below change with it.
 
 - **Proceed if** the first experiments meet their thresholds (people take part, come back, and show willingness to pay).
 - **Modify if** people use it but will not pay (try a different payer such as venues or sponsors) or only a narrower segment comes back.
@@ -22,9 +22,8 @@ Read as: *A social app that helps adult indoor climbers in Pittsburgh find compa
 
 ## 2. Customer problem and evidence
 
-*Is the problem real and frequent?* Evidence level: **supported by independent evidence**.
-- The evidence suggests that adult indoor climbers in Pittsburgh experience difficulty in finding compatible climbing partners, but the frequency is not explicitly stated. [[1]](https://www.reddit.com/r/Mountaineering/comments/rsek4r/best_ways_to_find_a_climbing_partner_how_did_you/)
-- Climbers need to cultivate a 'deep bench' of potential partners, indicating that finding compatible partners can be challenging. [[1]](https://www.reddit.com/r/Mountaineering/comments/rsek4r/best_ways_to_find_a_climbing_partner_how_did_you/)
+*Is the problem real and frequent?* Evidence level: **only weak or indirect evidence**.
+- Not found in the evidence: situations where the problem occurs, how often, and how much it matters to them.
 
 *How do they solve it today?*
 - Not found in the evidence: current workarounds people actually use and their shortcomings.
@@ -35,21 +34,21 @@ Read as: *A social app that helps adult indoor climbers in Pittsburgh find compa
 ## 3. Competitive landscape and differentiation
 
 - **Grimpar** (direct); price: free basic use.
-- **MyClimb** (direct); price: Free, with a 5 dollar monthly subscription for premium features.
+- **MyClimb** (direct); price: not stated in sources.
 - **Online forums and community groups** (substitute); price: free.
-- Adjacent (different job, same users): BoulderFIT Hangboard training, Kaya.
+- Adjacent (different job, same users): BoulderFIT Hangboard training.
 
 *What users of the alternatives dislike:*
 - Not found in the evidence: specific complaints or unmet needs of current users, with the product name.
-- **So what:** see key finding 2 (free alternatives set the price anchor).
-- **So what:** see key finding 3 (differentiation from direct competitors is unproven).
+- **So what:** see key finding 3 (free alternatives set the price anchor).
+- **So what:** see key finding 4 (differentiation from direct competitors is unproven).
 
 ## 4. Market opportunity and distribution
 
-- Reachable customers in Pittsburgh: **not found in the evidence**. Bottom-up method instead: count the gyms in Pittsburgh, multiply by their members and by the share who Find people to climb with; compare with the 2,143 active users the base scenario needs (experiment below).
+- Reachable customers in Pittsburgh: **not found in the evidence**. Bottom-up method instead: count the gyms in Pittsburgh, multiply by their members and by the share who find people to climb with; compare with the 2,143 active users the base scenario needs (experiment below).
 
 *Where to reach them first:*
-- Not found in the evidence: specific channels to reach these customers, with names where given.
+- Facebook groups and Meetup groups are existing channels that can be used to reach adult indoor climbers in Pittsburgh. [[1]](https://www.facebook.com/fb-answers/climbing-community-in-pittsburgh/)[[2]](https://www.meetup.com/meetup-group-phmiaybj/)
 - **Cold start:** see key finding 1 (the product only works with local density (cold start)).
 
 ## 5. Product feasibility and business economics
@@ -67,7 +66,7 @@ Read as: *A social app that helps adult indoor climbers in Pittsburgh find compa
 | Venture-backed team | $40.0K | $24.0K | 13,715 / 342,858 | $260.5K |
 
 - Price is a placeholder, not observed willingness to pay; break-even volumes are only as good as this price.
-- Free alternative(s) exist (Grimpar, MyClimb, Online forums and community groups): the paid tier must offer something the free option does not.
+- Free alternative(s) exist (Grimpar, Online forums and community groups): the paid tier must offer something the free option does not.
 - The number of reachable customers in the launch area is unknown, so it is not known whether the break-even volume is achievable.
 - Consumer freemium usually has a low paying share; app-store fees (~15–30%) dominate contribution.
 - No multi-year projection is shown (price and reachable-market inputs are not evidence-based).
@@ -76,15 +75,25 @@ Read as: *A social app that helps adult indoor climbers in Pittsburgh find compa
 
 | Risk | Evidence today | Reduced by |
 |---|---|---|
-| The product only works with local density (cold start) | no evidence yet | Experiment 1 |
-| Free alternatives set the price anchor | only weak or indirect evidence | Experiment 2 |
-| Differentiation from direct competitors is unproven | no evidence yet | Experiment 1 |
-| Willingness to pay is unverified | only weak or indirect evidence | Experiment 2 |
-| Reachable market is unknown | only weak or indirect evidence | bottom-up count (Section 4) |
+| The product only works with local density (cold start) | only weak or indirect evidence | Experiment 2 |
+| The customer problem is not yet evidenced | only weak or indirect evidence | Experiment 1 |
+| Free alternatives set the price anchor | only weak or indirect evidence | Experiment 3 |
+| Differentiation from direct competitors is unproven | no evidence yet | Experiment 2 |
+| Willingness to pay is unverified | only weak or indirect evidence | Experiment 3 |
+| Reachable market is unknown | no evidence yet | bottom-up count (Section 4) |
 
 ## 7. Validation experiments and next steps
 
-**Experiment 1 - We believe that enough Adult indoor climbers in Pittsburgh will take part at the same gym and time for the product to be useful from the first weeks (cold start).** (H-D3; also tests H-D2)
+**Experiment 1 - We believe that Adult indoor climbers in Pittsburgh experience 'Finding compatible climbing partners' often enough to want a dedicated solution.** (H-D1)
+
+- Segment: Adult indoor climbers in Pittsburgh
+- Method: Problem interviews: 12-15 conversations with Adult indoor climbers in Pittsburgh about the LAST time they tried to find people to climb with (past behaviour, not opinions about the idea).
+- Metric: share who describe the problem in the last month without prompting, and what they did; **threshold:** at least 6 of 12 describe a recent, specific occurrence
+- Cost and time: $0-150 (coffee/gift cards), 1-2 weeks
+- If it passes: the problem is real and frequent: design the pilot around the situations they described. If it fails: the problem is rare or mild: change the problem or customer before building.
+- Next step: run the participation pilot with the people who described the problem
+
+**Experiment 2 - We believe that enough Adult indoor climbers in Pittsburgh will take part at the same gym and time for the product to be useful from the first weeks (cold start).** (H-D3; also tests H-D2)
 
 - Segment: Adult indoor climbers in Pittsburgh
 - Method: Single-gym density pilot: recruit a seed group at one gym in Pittsburgh and run sessions for 4 weeks; count how often a user finds someone to join at a given time.
@@ -93,7 +102,7 @@ Read as: *A social app that helps adult indoor climbers in Pittsburgh find compa
 - If it passes: density is reachable at one location: expand gym by gym. If it fails: activity stays too thin: narrow to existing groups or change the product to work for one user alone.
 - Next step: decide the second location only after week-4 numbers
 
-**Experiment 2 - We believe that users will pay for it (or that another payer will).** (H-V1)
+**Experiment 3 - We believe that users will pay for it (or that another payer will).** (H-V1)
 
 - Segment: Adult indoor climbers in Pittsburgh
 - Method: Fake-door / pre-sale test: a landing page describing the premium features at $5.00/month, promoted to Adult indoor climbers in Pittsburgh; collect pre-orders or refundable deposits.
@@ -102,19 +111,11 @@ Read as: *A social app that helps adult indoor climbers in Pittsburgh find compa
 - If it passes: some will pay: keep the price and plan the paid tier. If it fails: nobody pays: plan a free product with another payer (venues, sponsors) or stop.
 - Next step: put the paid tier into the pilot app
 
-**Experiment 3 - We believe that early users can be reached at low cost through existing channels.** (H-V3)
-
-- Segment: Adult indoor climbers in Pittsburgh
-- Method: Channel test: post the pilot sign-up in 3 named channels (club, gym, online group) with a trackable link.
-- Metric: sign-ups per channel and cost per sign-up; **threshold:** at least 30 sign-ups from one channel for under $2 each
-- Cost and time: $0-100, 1-2 weeks
-- If it passes: a cheap first channel exists. If it fails: acquisition will be expensive: partner with gym owners instead.
-- Next step: use the best channel for the pilot
-
 **Next 30 days:** run Experiment 1 first; start Experiment 2 only if it passes; do not build beyond a clickable prototype or a manual pilot before the first two pass. Experiment budget: about $600 (solo founder, bootstrapped scenario).
 
 ---
 
 **Sources cited** (full evidence log, calculations and validation results are in the appendix)
 
-1. [Best ways to find a climbing partner? How did you guys find ...](https://www.reddit.com/r/Mountaineering/comments/rsek4r/best_ways_to_find_a_climbing_partner_how_did_you/) (E102)
+1. [Climbing Community in Pittsburgh - Facebook](https://www.facebook.com/fb-answers/climbing-community-in-pittsburgh/) (E303)
+2. [ASCEND Pittsburgh Meetup](https://www.meetup.com/meetup-group-phmiaybj/) (E304)

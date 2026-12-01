@@ -93,13 +93,16 @@ it, and code checks its output before anything else uses it.
 own terms: belay partners and Pittsburgh gyms rather than "customers" and "venues", each with its own searches. Code
 does not invent questions; it checks the planner's: every question must test a real assumption, every decisive
 assumption must keep at least one question, and each question inherits the checking rules of the assumption it tests
-(what a finding must mention, which sources count, whether it must be local). A built-in catalogue of question
-templates is the fallback when the planner fails or leaves an assumption uncovered.
+(what a finding must mention, which sources count, whether it must be local). Each assumption comes with a draft
+question (for example "Why have similar products failed?") that tells the planner what the memo needs; the planner
+rewrites every draft for the idea. The draft text is used only if the model fails outright.
 
 The planner rarely says which draft it improves, and often writes two-part questions. Code therefore matches every
-question to its closest draft for the same assumption, trims a tacked-on second part (*"..., and what are their
-drawbacks?"*), and sends any drafts it skipped back to the planner for one narrower second pass. In the case-study run
-the planner wrote 12 of the 13 questions. Getting there took fixes we found by measuring: the planner's first searches
+question to its closest draft for the same assumption and trims a tacked-on second part (*"..., and what are their
+drawbacks?"*). A 7B model also writes one question per assumption and skips drafts it is not pointed at, such as
+"why did similar products fail?", which in an earlier run kept its draft text. Each skipped draft therefore gets its
+own short call, *"rewrite this one question for this idea"*, checked by the same rules. In the case-study run the
+planner wrote all 13 questions (5 planner calls). Getting there took fixes we found by measuring: the planner's first searches
 were full sentences, rewritten questions grew the search budget, and the self-consistency vote erased good answers
 (section 8). With those fixed, on frozen evidence, the planner-off run answered 1 of 12 questions and the planner-on run
 2 of 12; one run each, so a first look.
@@ -190,7 +193,7 @@ so it did not count.
 ## 4. Case study: one idea from input to decision
 
 The worked example of the talk (`outputs/case-study.*`): one live run with Qwen 2.5 7B and 14B as second judge,
-5.4 minutes and 36 model calls on an Apple M5. The demo video shows this same run in the app.
+4.4 minutes and 43 model calls on an Apple M5. The demo video shows this same run in the app.
 
 1. **Input.** *"A social app that helps adult indoor climbers in Pittsburgh find compatible climbing partners based
    on gym, availability, experience and discipline."* The app noticed the founder had not said who pays and asked;
@@ -198,31 +201,35 @@ The worked example of the talk (`outputs/case-study.*`): one live run with Qwen 
 2. **Assumptions (model + code).** The brief agent restated the idea; code built nine assumptions and scored how much
    each could change the verdict: the problem being real 1.00 (it can decide the verdict on its own), paying 0.25,
    market size 0.25, switching 0.125.
-3. **Competitors (model + search).** Grimpar and MyClimb were kept as direct competitors (free; MyClimb's premium is
-   $5 a month), forums and groups as a free substitute. The fact-checker passed its hidden control item.
-4. **Questions (model, checked by code).** The planner wrote 12 of the 13 questions, for example *"How often do adult
-   indoor climbers in Pittsburgh experience difficulty in finding compatible climbing partners?"*; one used a
-   fallback. Code asked the problem question first.
-5. **Evidence (models, checked by code).** The problem looks real: on Reddit, climbers describe needing a "deep bench"
-   of partners, though many join classes in pairs. No source showed climbers paying, or how many climb in Pittsburgh,
-   and the memo says so. The skeptic's counterpoint: people often find partners through friends and classes, not
-   apps. Both judges re-read the two decisive claims and agreed.
-   *How the search went:* code ran 43 of its 45 searches (30 for research questions) and read 15 of 16 pages,
-   collecting 343 results: 128 on topic, 54 weak, and 161 off-topic results dropped before any model saw them. The
-   memo cites 16 sources.
+3. **Competitors (model + search).** The research planner proposed one extra search (*"indoor climbing apps features
+   pricing user base"*), which code checked and ran. MyClimb (which lets users find climbing partners) and Grimpar were
+   kept as direct competitors, Facebook groups and forums as a free substitute. The fact-checker failed its hidden
+   control item, so its verdicts on competitor claims were set aside and only the code checks applied.
+4. **Questions (model, checked by code).** The planner wrote all 13 questions, for example *"How often do adult
+   indoor climbers in Pittsburgh experience the need to find compatible climbing partners?"* and *"Why have similar
+   climbing partner apps failed or shut down?"*. Code asked the problem question first.
+5. **Evidence (models, checked by code).** Most questions found no source that answered them, and the memo says so
+   instead of guessing: how often climbers struggle, whether they would pay, how many there are. The one usable
+   source, a Pittsburgh climbing Facebook page, says *"many climbers post looking for buddies at Ascend"* and that
+   groups host meetups; the skeptic read the same page as climbers already managing with free groups. The two judges
+   re-read the decisive finding (Facebook and Meetup groups as channels), agreed the page says it, but ruled it
+   unrelated to the assumption, so it no longer counts as support.
+   *How the search went:* code ran 43 of its 45 searches and read 15 of 16 pages, collecting 305 results: 116 on
+   topic, 58 weak, and 131 off-topic results dropped before any model saw them. The memo cites 2 sources.
 6. **Economics (code).** At the founder's $5 a month, a solo founder with $150 of monthly costs needs 86 paying users
    (about 2,100 active at a 4% paying share) and $3,300 to reach the next milestone.
-7. **Decision (code).** *Test before building* (shown as "validate first" in older runs): the problem is supported, but switching, cold start and paying are not.
+7. **Decision (code).** *Test before building*: independent evidence does not yet show that the problem is real,
+   that people would switch, that enough use it in one place, or that they would pay.
    Proceed if the first tests hit their pass lines; change the plan if people use it but won't pay; stop if few take
    part even when it is run by hand.
-8. **Action (code).** Run partner matching by hand at one gym for four weeks ($100-300) and build the app only if 30+
-   climbers take part each week, half of requests find a partner and 30% come back in week 3.
+8. **Action (code).** First, problem interviews: 12-15 climbers about the last time they looked for a partner
+   ($0-150, 1-2 weeks; pass if 6 of 12 describe a recent case). Then run partner matching by hand at one gym for four
+   weeks ($100-300) and build the app only if 30+ climbers take part each week, half of requests find a partner and
+   30% come back in week 3.
 
-Two honest catches from this run. The research planner never got a turn: the competitor step's fixed searches used
-its whole search budget, so the loop stopped before the planner could propose anything. We found this while checking
-the architecture slide against the run, and fixed it (fixed searches now leave room for up to two planner actions,
-with a test). and a finding says climbers *"in Pittsburgh"* rely on friends and classes, but its source
-is a general Reddit thread. The checks let it through because the claim's words match its source; this is the meaning
+One honest catch from this run: the report says *"Grimpar, MyClimb already address the same need"*. MyClimb's source
+says it finds partners; Grimpar's describes routes and gym updates. The words matched, so the code checks passed it,
+and the fact-checker, which reads meaning, had been set aside for failing its control item. This is the meaning
 problem of section 8.
 
 ## 5. Design choice: research that runs on your own laptop
@@ -300,11 +307,11 @@ run on an older laptop shows the same pattern.
 
 | Goal | Result | Status |
 | --- | --- | --- |
-| Only relevant sources | 0 of 16 cited sources off topic | Met |
+| Only relevant sources | 0 of 2 cited sources off topic; 131 off-topic results dropped before any model saw them | Met |
 | Every number traces back | all 65 numbers found in the validated data | Met |
 | Clear experiments | 3, each with a pass/fail target | Met |
-| Under 30 minutes | 5.4 minutes | Met |
-| No false claims | 2 claims say more than their source (below and section 8) | Partly |
+| Under 30 minutes | 4.4 minutes | Met |
+| No false claims | 1 competitor described beyond its source (section 8) | Partly |
 
 **Test 1: an earlier full run against the five goals** (Qwen 2.5 7B, 8 GB MacBook, 45 searches and 16 page reads).
 
@@ -381,10 +388,10 @@ rate varying from 0 to 4 across runs, this does not show that either size is bet
 not a free upgrade on a laptop. The same script runs twelve open models (Llama, Mistral, Gemma, Qwen 3, Phi-4,
 Granite, OLMo) on a bigger machine.
 
-**Test 7: demo.** A 63-second screen recording of the case-study run in the app
+**Test 7: demo.** A 66-second screen recording of the case-study run in the app
 ([presentation/Demo_AI_Startup_CoFounder.mp4](../presentation/Demo_AI_Startup_CoFounder.mp4)): typing the idea; the app
 asking who pays and the founder's answer ($5 a month); the research starting; a fast-forward card; then the finished
-run of that exact idea (`outputs/case-study.*`, 5.4 minutes on an Apple M5): the recommendation, questions marked as
+run of that exact idea (`outputs/case-study.*`, 4.4 minutes on an Apple M5): the recommendation, questions marked as
 written or rewritten by the planner with their sources, the Agent decisions tab (question order, skeptic, judges) and
 the experiments, priced at the founder's $5, with the form for recording results.
 
@@ -444,11 +451,11 @@ assumption and missed the one we already knew about (competitors existing read a
 because both judges are small models reading the same short text (Test 4). Every memo still links each claim to its
 passage, and we tell founders to open the key sources before acting.
 
-**The same failure in the case study.** The report said *"Mountain Project's partner finder has a large user base,
-indicating a demand for such services."* A competitor existing is not evidence that climbers want a new app. The words
-match the source, so the lexical checks passed it, and both judges, reading the claim, its passage and the hypothesis,
-agreed with it. The second overstated claim put a general Reddit thread "in Pittsburgh". Every claim links to its
-source, so a founder can catch these; our checks cannot yet.
+**The same failure in the case study.** The report said *"Grimpar, MyClimb already address the same need."* MyClimb
+does; Grimpar's source describes creating routes, gym updates and events, not finding partners. The words (climbers,
+indoor climbing gyms, connect) match the source, so the lexical checks passed it. The fact-checker, the one step that
+reads meaning for competitor claims, failed its hidden control item in this run, so its verdicts were set aside as
+designed. Every claim links to its source, so a founder can catch this; our checks cannot yet.
 
 **Our own layer hid answers.** Self-consistency kept a finding only if another sample cited the same source *and*
 used similar wording. Hotter samples paraphrase, so on the most decisive questions, exactly where sampling runs,
