@@ -16,16 +16,16 @@ Nothing needs a network connection: the video is embedded, and the live app (sec
 
 ## 2. Timing and speakers
 
-15 timed slides, 9:40 in total, under the 10-minute limit with about 20 seconds to spare. Two backup slides follow the close for questions.
+14 timed slides, 9:25 in total, under the 10-minute limit with about 35 seconds to spare. Two backup slides follow the close for questions.
 
 | Speaker (suggested) | Slides | Time | Ends at |
 | --- | --- | --- | --- |
 | Owen Liston | 1-4 | 1:45 | 1:45 |
-| Jacob Barry | 5-7 | 2:20 | 4:05 |
-| Srivathsan Badrinarayanan | 8-10 | 2:30 | 6:35 |
-| Jimmy Wang | 11-15 | 3:05 | 9:40 |
+| Jacob Barry | 5-7 | 2:25 | 4:10 |
+| Srivathsan Badrinarayanan | 8-11 | 3:05 | 7:15 |
+| Jimmy Wang | 12-14 | 2:10 | 9:25 |
 
-Checkpoints for rehearsal: the demo starts at about 5:30; the close starts by 9:15. If you are more than 20 seconds behind at the demo, shorten slide 6 to its left panel and slide 8 to its four headlines.
+Checkpoints for rehearsal: the demo starts at about 6:10; the last slide starts by 8:45. If you are more than 20 seconds behind at the demo, shorten slide 6 to its left panel and slide 9 to its four headlines.
 
 ## 3. Script, slide by slide
 
@@ -53,41 +53,37 @@ Here's how it works. The top bar is our orchestrator, plain Python. White boxes 
 
 Zooming into one question. On the left, how the evidence is found: code runs the question's searches, including one that looks for evidence against the idea, reads the best page, and picks up to six pieces of evidence, no more than two from one website. Then one analyst call answers, and every finding has to point to the evidence it came from. On the right, what every finding must pass before it reaches the memo. A claim about paying, for example, has to cite text that actually mentions money.
 
-### 7. Case study: what did we need to find out?  (0:40, at 3:25, Jacob Barry)
+### 7. Design choice: the smallest model that does the job  (0:45, at 3:25, Jacob Barry)
 
-Let's follow one idea through the system: a social app that helps adult indoor climbers in Pittsburgh find compatible climbing partners. Before research, the app asked who pays, and the founder said climbers, five dollars a month. The system then works out which assumptions could change the decision. Whether the problem is real can decide it on its own, so that question goes first. Then the planner model writes the research questions in the idea's own words, like how often climbers have trouble finding a partner. Twelve of the thirteen questions came from the planner.
+Our main design choice was to use the smallest model that does the job, not GPT or Claude. Four reasons. First, the job is narrow: each call reads a few snippets and fills in a form, and our code does the reasoning and the math. Second, bigger wasn't better here: in our test the 14B model answered fewer questions and took twice as long, and the 3B model accepted false claims, so 7B is the balance. Third, the real limit is evidence: free search rarely says whether people will pay, and a smarter model can't read evidence that isn't there. Fourth, open weights don't change, so our results are repeatable. If someone wants GPT or Claude, it's two settings, and every check still runs. What we give up is reading meaning, and you'll see that in the case study.
 
-### 8. Case study: what the evidence showed  (0:45, at 4:05, Srivathsan Badrinarayanan)
+### 8. Case study: a climbing-partner app  (0:40, at 4:10, Srivathsan Badrinarayanan)
 
-Here's what the evidence showed. The problem looks real: on Reddit, climbers talk about needing a deep bench of partners, though many just join classes in pairs. Free options already exist: Grimpar, MyClimb, and Mountain Project's partner finder, and MyClimb's premium tier costs the same five dollars. Two things it could not find: any evidence that climbers pay for this, or how many climbers there are in Pittsburgh, and it says so instead of guessing. The skeptic added the counterpoint that people mostly find partners through friends and classes. And the checks did their job: the fact-checker passed its hidden control item, and both judges agreed with the two key claims.
+Let's follow one idea through the system: a social app that helps adult indoor climbers in Pittsburgh find climbing partners. The app first asked who pays, and the founder said climbers, five dollars a month. For this idea to work, four things must be true: climbers struggle to find partners, they'd pay five dollars, there are enough of them in Pittsburgh, and they'd switch from Reddit and Meetup. The system ranks these by how much each could change its recommendation. The first one matters most: if climbers don't struggle, nothing else matters. So it was researched first. The planner model then wrote twelve of the thirteen research questions, like this one.
 
-### 9. Case study: the decision and the next step  (0:40, at 4:50, Srivathsan Badrinarayanan)
+### 9. Case study: what the research found  (0:40, at 4:50, Srivathsan Badrinarayanan)
 
-The decision: validate first. The problem is real, but there's no evidence yet that climbers would switch, that enough of them use one gym at the same time, or that they'd pay. It also says what would change its mind. The numbers come from code: at the founder's five dollars, 86 paying climbers cover a lean 150 dollars a month, which means about 2,100 active users. And the next step is cheap: run partner matching by hand at one gym for four weeks, and only build the app if at least 30 climbers a week take part, half find a partner, and 30 percent come back.
+What did the research find? First, climbers do struggle to find partners: on Reddit they talk about needing a deep bench of possible partners. Second, free options already exist: Grimpar, MyClimb, and Mountain Project's partner finder, and MyClimb's premium tier costs the same five dollars. Third, two things it could not find: whether climbers would pay, and how many climbers there are in Pittsburgh. It says so rather than guessing. And the skeptic agent added the other side: many climbers find partners through friends and classes, not apps.
 
-### 10. Demo: the same idea in the app  (1:05, at 5:30, Srivathsan Badrinarayanan)
+### 10. Case study: the recommendation  (0:40, at 5:30, Srivathsan Badrinarayanan)
 
-DEMO: click the video once; it runs 63 seconds with no sound, so talk over it. This is the same run as the case study, in the app. 0:00: we type the idea, and the app asks who pays; we answer climbers, five dollars a month. 0:14: we press Research and skip ahead past the five-minute run. 0:19: the recommendation, validate first, with the break-even of 86 paying users and the first experiment. 0:26: the research questions, each marked as written by the planner, with links to the sources behind it. 0:36: Agent decisions: the order the questions were asked, the skeptic's counterpoints, and the two judges passing their control item. 0:51: the experiments, priced at the founder's five dollars, and the form where the founder records a result.
+So the recommendation is: test before building. The need is there, but nothing shows yet that climbers would switch, show up at the same gym at the same time, or pay. The numbers come from our code: at five dollars a month, 86 paying climbers cover a lean 150 dollars of monthly costs. And the next step is cheap: match climbers by hand at one gym for four weeks, and build the app only if at least 30 climbers a week take part, half find a partner, and 30 percent come back.
 
-### 11. Design choice: an open model, not GPT or Claude  (0:40, at 6:35, Jimmy Wang)
+### 11. Demo: the same idea in the app  (1:05, at 6:10, Srivathsan Badrinarayanan)
 
-Our main design choice: an open model running on the laptop instead of GPT or Claude. It isn't about cost; a run would cost cents on an API. It's that the founder's idea never leaves their machine, the model doesn't change under us so our tests stay valid, and the job is narrow enough for a small model: every call returned valid output on the first try. The trade-off is that a small model reads meaning less well, which is our main weakness. A backup slide compares model sizes.
+DEMO: click the video once; it runs 63 seconds with no sound, so talk over it. This is the same run you just saw, in the app. 0:00: we type the idea, and the app asks who pays; we answer climbers, five dollars a month. 0:14: we press Research and skip ahead past the five-minute run. 0:19: the recommendation, validate first, which means test before building, with the break-even of 86 paying users and the first experiment. 0:26: the research questions, each marked as written by the planner, with links to the sources behind it. 0:36: Agent decisions: the order the questions were asked, the skeptic's counterpoints, and the two judges passing their control item. 0:51: the experiments, priced at the founder's five dollars, and the form where the founder records a result.
 
-### 12. Results: four goals met, one improving  (0:40, at 7:15, Jimmy Wang)
+### 12. Results: how the case study measured up  (0:45, at 7:15, Jimmy Wang)
 
-Here are the results against our five goals, from a full run of the climbing idea. No off-topic sources among 43 citations. Every number traced. Three experiments, each with a pass line. And well under 30 minutes. The fifth goal, no false claims, is the one we are still improving: in that run, two claims said more than their sources did. So we added two judge models that re-read every claim that changes the decision. In a re-test they caught one overstated claim and missed another, so this goal is improving, not done.
+How did that run do against our five goals? None of its 16 cited sources was off topic. All 65 numbers in the report trace back to the data. It produced three experiments, each with a target. And it ran in five and a half minutes on a laptop. The fifth goal, no false claims, is only partly met. Two claims say more than their source. Here's one: the report took Mountain Project's partner finder having many users as evidence of demand for a new app. That's a competitor existing, not proof that climbers want this. The words match the source, so our checks passed it, and both judges agreed. Every claim links to its source, so a founder can catch this, but our checks can't yet.
 
-### 13. What the agents add  (0:45, at 7:55, Jimmy Wang)
+### 13. What each agent did in the case study  (0:45, at 8:00, Jimmy Wang)
 
-So what do the agents add? Four concrete things. A planner writes questions for the idea instead of a template: compare the template question with the one the planner wrote. Our code asks what matters first: whether the problem is real could flip the verdict on its own, so it went first. A skeptic looks only for evidence against the idea, and found that people mostly find partners through friends and classes. And two judges re-read the claims that drive the decision; in a re-test they caught an outdoor-climbing post being used as proof about indoor climbers, and missed one other. The honest summary: the agents change what gets asked and which evidence counts, but free search still limits how much evidence there is.
+Here's what each agent actually did in that run. The question planner wrote twelve of the thirteen questions in the idea's own words. Our decision planner asked the most important question first: do climbers struggle to find partners? The skeptic found the other side, that many climbers find partners through friends and classes. The two judges re-read the two claims behind the recommendation and agreed with both, which also means they missed the claim on the last slide. And the fact-checker passed its hidden test, so its checks counted. In short, the agents change what gets asked and which evidence counts, but they can't create evidence that free search doesn't find.
 
-### 14. How a false claim still gets through  (0:35, at 8:40, Jimmy Wang)
+### 14. WHAT WE LEARNED  (0:40, at 8:45, Jimmy Wang)
 
-One example of how a false claim gets through. In a run with the smaller model, the report said climbers in Pittsburgh are willing to pay. The source was a Reddit post about finding outdoor climbing partners, with nothing about money. It passed every check: on topic, local, properly cited. Our checks match words, not meaning. A rule now blocks this case and the judges help, but a founder should still open the key sources.
-
-### 15. TAKEAWAY  (0:25, at 9:15, Jimmy Wang)
-
-To wrap up: one line in, a sourced and checked decision memo out, in about five minutes, free, on a laptop. Agents propose, code decides, and the agents check each other before the founder sees anything. Thank you, we're happy to take questions.
+What did we learn? First, small models work if the questions are small: split the work into narrow calls and let code do the reasoning. Second, evidence is the bottleneck, not the model: free search rarely answers whether people will pay, so the honest output is a cheap test. Third, measure your own safeguards: our agreement vote was quietly deleting good answers until we measured it. And fourth, matching words isn't understanding: our checks catch missing sources and wrong numbers, but not a claim that reads its source wrong. Thank you, we're happy to take questions.
 
 ### Backup: one model server, many roles  (backup, only if asked)
 
@@ -105,7 +101,7 @@ Backup, if asked. What does a run cost? One agentic run of the climbing idea: 35
 
 (no notes)
 
-## 4. The demo (slide 10)
+## 4. The demo (slide 11)
 
 Click the video once to play; it runs 1:05 and has no sound, so talk over it using the chapter list on the slide. If it does not play, open `Demo_AI_Startup_CoFounder.mp4` directly, or show the live app (section 5).
 
@@ -129,18 +125,18 @@ Short answers; the report's section 10 has more. Backups: 1 model server, 2 run 
 | Is this really an agent, or a pipeline? | Both by design: code fixes the stage order; inside it twelve model roles make the judgements code cannot, and three loops are open-ended (research planner, decision planner, repairs), all bounded and validated | slide 5 |
 | One LLM or many? Who orchestrates? | One Ollama server, one 7B model serving all twelve roles (roles are prompts); our own Python orchestrator; optional 14B second judge loaded alongside | backup 1 |
 | How many tokens, how long, what GPU? | About 35 calls and 40k tokens per run; under 5 minutes on an Apple M5 GPU (7.6 s per 7B call, 12.8 s per 14B call); 22 minutes on an older 8 GB laptop; $0 | backup 2 |
-| Why not GPT, Claude or Grok? | Not cost (cents per run): the founder's idea never goes to a provider, fixed weights keep our measurements valid, the narrow job needs no frontier model; Grok-1 is 314B, newer Grok is API-only; a hosted model is two settings | slide 11 |
+| Why not GPT, Claude or Grok? | The smallest model that does the job: each call is narrow and code does the reasoning; 14B answered fewer questions in twice the time; free search, not the model, limits the evidence; fixed weights keep results repeatable; Grok-1 is 314B, newer Grok is API-only; a hosted model is two settings | slide 7 |
 | Which other open models did you try? | Qwen 2.5 3B, 7B and 14B; `scripts/compare_models.py` runs twelve (Llama, Mistral, Gemma, Qwen 3, Phi-4, Granite, OLMo) on frozen evidence on a bigger machine | backup 3 |
-| Are the questions hard-coded? | No: a planner model writes them per idea (12 of 13 in the case study); code checks each one and uses a template only where the planner leaves a gap | slide 7 |
-| Does the agentic layer help? | It changes what gets asked first and which findings count (four examples on slide 13); free search still limits how much evidence exists; about 10 more calls per run | slide 13 |
+| Are the questions hard-coded? | No: a planner model writes them per idea (12 of 13 in the case study); code checks each one and uses a template only where the planner leaves a gap | slide 8 |
+| Does the agentic layer help? | It changes what gets asked first and which findings count (what each agent did is on slide 13); free search still limits how much evidence exists; about 10 more calls per run | slide 13 |
 | How do you know the verdict is right? | We don't, in general; we check each step, measure the checks, and the verdict is conditional with experiments to settle it | report 10 |
 | Different business types? | Consumer app, B2B subscription, marketplace, services, hardware: each adds its own research queries and economics caveats | backup 4 |
 | Private-company financials? | Crunchbase, Glassdoor, news, SEC EDGAR; only what public pages show, labelled as estimates; a Glassdoor salary page was used in a real run | backup 4 |
-| Biggest weakness? | Meaning: small models reading short passages still misjudge what a source supports; the 7B answer rate varies run to run | slide 14 |
+| Biggest weakness? | Meaning: small models reading short passages still misjudge what a source supports; the 7B answer rate varies run to run | slide 12 |
 
 ## 7. Day-of checklist
 
-- [ ] Open the .pptx on the presenting laptop; check slide 10's video plays and the notes show in presenter view.
+- [ ] Open the .pptx on the presenting laptop; check slide 11's video plays and the notes show in presenter view.
 - [ ] Copy the .pdf and .mp4 to a USB stick or the cloud as backup.
 - [ ] One full run-through with a timer; mark where you are at the demo.
 - [ ] Decide who takes which questions (default: the speaker of the related slide).

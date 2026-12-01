@@ -203,22 +203,23 @@ One honest catch from this run: a finding says climbers *"in Pittsburgh"* rely o
 is a general Reddit thread. The checks let it through because the claim's words match its source; this is the meaning
 problem of section 8.
 
-## 5. Design choice: an open model, run locally, with small calls
+## 5. Design choice: the smallest model that does the job
 
-We run Qwen 2.5 7B Instruct, an open-weight model, on the founder's own laptop through Ollama, instead of calling a
-frontier model such as GPT or Claude over an API. Every call is kept small, and code owns everything else.
+We run Qwen 2.5 7B Instruct, an open model, on the founder's own laptop through Ollama, instead of calling a frontier
+model such as GPT or Claude. A founder brainstorming ideas may well be happy to use GPT or Claude, so privacy is not
+our main argument. The reasons that decided it:
 
-**Why open weights rather than a frontier API.** Per-run cost is *not* the main reason. The recorded run used about
-21,000 tokens (18,653 in, 2,337 out), which would cost cents at hosted prices. The reasons that matter:
-
-| Reason | Why it matters here | Evidence from this project |
+| Reason | What it means here | Evidence from this project |
 | --- | --- | --- |
-| An unlaunched idea is confidential | A founder's idea is their most sensitive asset at this stage. Locally, the idea, the evidence packets and every model reply never go to a model provider, so there are no provider retention or training terms to accept | The model server is `localhost:11434`. What leaves the machine is short keyword search queries and downloads of public web pages |
-| A fixed model makes our tests mean something | Hosted models are updated and retired without notice, so a score measured in November may not hold in December. Open weights are a file that does not change | Ollama model ID `845dbda0ea48`. Our ablation, validator benchmark and two saved-run regression tests stay valid, and `regenerate --with-model` re-reads saved evidence with the same model |
-| The model's job does not need frontier ability | Each call is narrow extraction: one question, at most 6 evidence items, a short JSON reply. The hard parts (arithmetic, verification, verdict) are done by code, and would have to be even with a frontier model, because frontier models can also miscite sources | In the recorded run, 19 of 19 calls returned valid JSON on the first try, with none cut off and none over the context window. The full 7B run met 4 of our 5 goals |
-| Nothing to sign up for | No account, API key, credit card, quota or rate limit. A first-time founder or student can run it many times; we re-ran the climbing idea repeatedly for the demo, the ablation and the tests | Keyless search (DuckDuckGo, Google News RSS, Wikipedia, Hacker News) completes the stack |
+| The job is narrow | Each model call answers one question from at most six snippets and fills in a short form. Code does the reasoning, the arithmetic and the verdict, so the model never needs frontier-level reasoning | Every 7B call in our recorded runs returned valid JSON on the first try; the case study used 36 calls of this kind |
+| Bigger wasn't better here | A larger model is slower on a laptop and, on our tests, not clearly better at this job | On the same cached evidence, 14B answered 2 of 12 questions in 10.3 minutes against 7B's 4 of 12 in 4.9; 3B accepted two claims its sources did not support (12 vs 20 of 27 on our rubric) |
+| Evidence is the limit | The questions that matter most, whether people will pay and how many customers there are, are rarely answered by free web search. A smarter reader cannot read evidence that is not there | In the case study, no source answered either question; the memo turns them into experiments |
+| Same model, same results | Open weights are a file that does not change, so our measurements stay valid. Hosted models are updated and retired without notice | Ollama model ID `845dbda0ea48`; our benchmark and saved-run regression tests stay meaningful |
 | It was our brief | The project proposal committed to "open-source LLMs (Llama/Qwen) with a small tool library" and free tools | README, course deliverables |
-| It is a default, not a lock-in | The client speaks the OpenAI-compatible API, so a hosted model is a two-setting change (`LLM_BASE_URL`, `LLM_MODEL`); vLLM, llama.cpp and LM Studio work the same way | `llm.OpenAICompatLLM`; schema-constrained output via `response_format` |
+| No lock-in | A hosted model is a two-setting change (`LLM_BASE_URL`, `LLM_MODEL`), and every check still runs | `llm.OpenAICompatLLM` |
+
+Cost is not the argument either: a run uses 20,000-40,000 tokens, which costs cents on an API. Privacy is a side
+benefit: the idea, the evidence and every model reply stay on the founder's machine.
 
 **Why Qwen 2.5 7B among open models.**
 
@@ -268,10 +269,20 @@ claims could not be checked one by one, and a 4,096-token window cannot hold the
 
 ## 6. Evidence and interpretation
 
-The system met 4 of its 5 goals on the climbing idea; it missed "no false claims", the goal that matters most for
-trust.
+In the case study the system met four of its five goals and partly met the fifth, no false claims. An earlier full
+run on an older laptop shows the same pattern.
 
-**Test 1: a full run against the five goals** (Qwen 2.5 7B, 8 GB MacBook, 45 searches and 16 page reads).
+**The case study against the five goals** (the run of section 4, Apple M5):
+
+| Goal | Result | Status |
+| --- | --- | --- |
+| Only relevant sources | 0 of 16 cited sources off topic | Met |
+| Every number traces back | all 65 numbers found in the validated data | Met |
+| Clear experiments | 3, each with a pass/fail target | Met |
+| Under 30 minutes | 5.4 minutes | Met |
+| No false claims | 2 claims say more than their source (below and section 8) | Partly |
+
+**Test 1: an earlier full run against the five goals** (Qwen 2.5 7B, 8 GB MacBook, 45 searches and 16 page reads).
 
 | Goal | Result | Status |
 | --- | --- | --- |
@@ -409,6 +420,12 @@ assumption and missed the one we already knew about (competitors existing read a
 because both judges are small models reading the same short text (Test 4). Every memo still links each claim to its
 passage, and we tell founders to open the key sources before acting.
 
+**The same failure in the case study.** The report said *"Mountain Project's partner finder has a large user base,
+indicating a demand for such services."* A competitor existing is not evidence that climbers want a new app. The words
+match the source, so the lexical checks passed it, and both judges, reading the claim, its passage and the hypothesis,
+agreed with it. The second overstated claim put a general Reddit thread "in Pittsburgh". Every claim links to its
+source, so a founder can catch these; our checks cannot yet.
+
 **Our own layer hid answers.** Self-consistency kept a finding only if another sample cited the same source *and*
 used similar wording. Hotter samples paraphrase, so on the most decisive questions, exactly where sampling runs,
 good findings were voted out: in one run, "how do climbers find partners today?" had samples *answered, answered,
@@ -425,10 +442,12 @@ then gives a counting method instead of a number. Repairs rarely improved a ques
 Economics defaults are labelled rules of thumb. Results come from one idea; a second concept was run only on stub
 data.
 
-## 9. Presentation: 15 slides in about 9 minutes 40 seconds, plus 4 backup slides
+## 9. Presentation: 14 slides in about 9 minutes 25 seconds, plus 4 backup slides
 
-The talk follows the rubric: problem and goal, how the agents work, a three-slide case study with the demo of the same
-run, then results, what the agents add and the main limitation. Each title states the slide's point. The deck is
+The talk follows the rubric: the problem and goal, how the agents work and the design choice, then one case study
+that carries the rest: what had to be true, what the research found, the recommendation, the same run in the app,
+how it scored against our goals and where it still slips, and what each agent did. It closes with what we learned.
+The deck is
 [presentation/Final_Presentation_AI_Startup_CoFounder.pptx](../presentation/Final_Presentation_AI_Startup_CoFounder.pptx);
 each slide's speaker notes carry its script and time.
 
@@ -439,21 +458,21 @@ each slide's speaker notes carry its script and time.
 | 3 | What success looks like (five goals) | Problem and goal | 0:25 |
 | 4 | Our solution: a co-founder that shows its work | Problem and goal | 0:25 |
 | 5 | Agents propose, code decides (the agent flow) | Agent design | 1:00 |
-| 6 | How each question is answered (evidence and checks) | Agent design | 0:40 |
-| 7 | Case study: what did we need to find out? | Agent design: worked example | 0:40 |
-| 8 | Case study: what the evidence showed | Agent design: worked example | 0:45 |
-| 9 | Case study: the decision and the next step | Agent design: worked example | 0:40 |
-| 10 | Demo: the same idea in the app (63 s) | Evidence: demo | 1:05 |
-| 11 | Design choice: an open model, not GPT or Claude | Agent design: one design choice | 0:40 |
-| 12 | Results: four goals met, one improving | Evidence: test and interpretation | 0:40 |
-| 13 | What the agents add (four concrete examples) | Evidence: interpretation | 0:45 |
-| 14 | How a false claim still gets through | Evidence: one limitation | 0:35 |
-| 15 | Takeaway and questions | Close | 0:25 |
+| 6 | How each question is answered | Agent design | 0:40 |
+| 7 | Design choice: the smallest model that does the job | Agent design: one design choice | 0:45 |
+| 8 | Case study: what had to be true | Agent design: worked example | 0:40 |
+| 9 | Case study: what the research found | Agent design: worked example | 0:40 |
+| 10 | Case study: the recommendation | Agent design: worked example | 0:40 |
+| 11 | Demo: the same run in the app (63 s) | Evidence: demo | 1:05 |
+| 12 | Results: how the case study measured up, and where it slips | Evidence: test, interpretation, limitation | 0:45 |
+| 13 | What each agent did in the case study | Evidence: interpretation | 0:45 |
+| 14 | What we learned | Close | 0:40 |
 | B1-B4 | One model server; what a run costs; does a bigger model help?; business types and financial sources | Questions | - |
 
-**Main takeaway.** One line in; a sourced, checked decision memo out, in about five minutes, free, on a laptop.
-Agents propose, code decides, and the agents argue with each other before anything reaches the founder. The remaining
-weakness is meaning, not structure.
+**What we learned.** Small models work if the questions are small. Evidence, not the model, is the bottleneck, so
+the honest output is a cheap test. Measure your own safeguards: our agreement vote was quietly deleting good answers
+until we measured it. And matching words isn't understanding: the checks catch missing sources and wrong numbers, not
+a claim that reads its source wrong.
 
 ## 10. Anticipated questions
 
@@ -471,11 +490,11 @@ verdict is conditional, and the experiments exist to find out.
 is common for an idea with no users. *Proceed* requires independent support for the problem, switching and payment.
 The memo also says exactly what would flip the verdict.
 
-**Why not just use GPT or Claude?** Not cost: a run is about 21,000 tokens, which is cents. Three reasons: the
-founder's unlaunched idea never goes to a model provider; open weights don't change, so our measurements stay valid;
-and the model's narrow job didn't need more (19 of 19 calls returned valid JSON on the first try). The honest cost is
-reading meaning, which is our main failure. A hosted model is a two-setting change, and comparing it on frozen
-evidence is the next experiment.
+**Why not just use GPT or Claude?** A founder might, and it is a two-setting change. We chose the smallest model
+that does the job: each call is a narrow form-filling task while code does the reasoning; in our test the 14B model
+answered fewer questions and took twice as long, so bigger was not better here; and the real limit is evidence, since
+free search rarely says whether people will pay, which no model can fix. Open weights also keep our measurements
+repeatable, and open models were our brief.
 
 **Is 7B really better than 3B?** On our one comparison, yes: 20 vs 12 of 27, and no unsupported claims. But it is one
 run per model, scored by us, with live searches 14 minutes apart. A fair test would freeze the evidence and run each
