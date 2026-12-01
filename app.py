@@ -298,6 +298,8 @@ with st.sidebar:
         offline = st.checkbox("Offline (no web search)", value=defaults.offline)
         model = st.text_input("Model", defaults.model)
         base_url = st.text_input("Model server URL", defaults.base_url)
+        if any(h in base_url for h in ("localhost", "127.0.0.1")):
+            st.caption("Runs on this computer: the idea and every model answer stay here; only web searches go out.")
         if defaults.run_minutes:
             st.caption("Time budget: up to %d minutes. Up to %d question repairs."
                        % (defaults.run_minutes, defaults.question_repairs))

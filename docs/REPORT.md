@@ -135,9 +135,26 @@ page reads run in four parallel threads because they wait on the network. Extra 
 by side in the same server: a second judge (we use Qwen 2.5 14B, 9.5 GB, for a reading by different weights), an
 escalation model, and a separate fast model for extraction calls.
 
-**Tools.** `web_search` (Brave, SearXNG or DuckDuckGo), `news_search` (Google News RSS), `wikipedia`, `hn_search` and a
-page reader. Only code calls them. Every result is cached for a day so runs can be repeated, and a failing tool
-returns an error result instead of crashing the run.
+**Web search: who does it, and how.** No agent touches the web. The planners only *propose* queries; code checks
+each one and runs it, and agents only ever see results code hands them.
+
+1. *Queries.* Each research question carries its own short keyword searches (the planner's, checked by code), one
+   search deliberately aimed at evidence *against* its assumption, and fallbacks. The competitor stage adds fixed
+   searches, follow-ups on each name (`"<name>" app`, `<name> pricing`, `<name> reviews`) and up to two
+   research-planner proposals. The skeptic gets its own small budget of counter-searches.
+2. *Engines.* `web_search` uses Brave if `BRAVE_API_KEY` is set, SearXNG if `SEARXNG_URL` is set, and otherwise
+   DuckDuckGo, which needs no key. `news_search` (Google News RSS), `wikipedia` and `hn_search` (Hacker News) add
+   other kinds of source. Searches run in four parallel threads, every result is cached for 24 hours so runs can be
+   repeated (`CACHE_TTL_HOURS` freezes the cache), and a failing tool returns an error result instead of crashing.
+3. *Relevance gate.* Every result is scored against the coordinator's research frame; off-topic results are kept in
+   the trace but never reach a model.
+4. *Page reader.* The best page for a question is fetched and split into passages, ranked by BM25 against the
+   question.
+5. *Evidence store.* Every result and passage gets an id. An analyst sees at most six, no more than two from one
+   website, and can cite only those.
+
+Budgets are 45 searches and 16 page reads per run. In the case study: 43 searches and 15 page reads, 343 results
+(128 relevant, 54 weak, 161 off-topic and dropped), 30 of the searches for research questions.
 
 **Memory and state.** The **evidence ledger** is the shared memory: every search result and every passage from a page
 read in full gets an id (E1, E2, ...). Agents can cite only ids they were shown, and a finding is checked against the
@@ -447,12 +464,12 @@ then gives a counting method instead of a number. Repairs rarely improved a ques
 Economics defaults are labelled rules of thumb. Results come from one idea; a second concept was run only on stub
 data.
 
-## 9. Presentation: 12 slides in about 8 minutes 30 seconds, plus 6 backup slides
+## 9. Presentation: 13 slides in about 9 minutes 25 seconds, plus 6 backup slides
 
-The talk follows the rubric: the problem and goal; how the system works, with every agent's job and what it did in
-one real run; the design choice; one case study (the questions the planner wrote, then what the research found and
-what it recommends); the demo of the same run; how that run scored against our goals and where it slips; and what
-we learned. The deck is
+The talk follows the rubric: the problem and goal; how the system works, what every part does and what it did in
+one real run, and how the web search works; the design choice; one case study (the questions the planner wrote, then
+what the research found and what it recommends); the demo of the same run; how that run scored against our goals and
+where it slips; and what we learned. The deck is
 [presentation/Final_Presentation_AI_Startup_CoFounder.pptx](../presentation/Final_Presentation_AI_Startup_CoFounder.pptx);
 each slide's speaker notes carry its script and time.
 
@@ -460,16 +477,17 @@ each slide's speaker notes carry its script and time.
 | --- | --- | --- | --- |
 | 1 | Title | Intro | 0:20 |
 | 2 | Founders can't check what a chatbot tells them | Problem and goal | 0:35 |
-| 3 | What success looks like (five goals) | Problem and goal | 0:25 |
+| 3 | What success looks like (five goals) | Problem and goal | 0:30 |
 | 4 | Our solution: a co-founder that shows its work | Problem and goal | 0:25 |
 | 5 | Agents propose, code decides (the architecture) | Agent design | 1:00 |
-| 6 | Who does what, in one real run | Agent design | 1:00 |
-| 7 | Design choice: research that runs on your own laptop | Agent design: one design choice | 0:45 |
-| 8 | Case study: the questions the planner wrote, in the order asked | Agent design: worked example | 0:40 |
-| 9 | Case study: what it found, what it recommends | Agent design: worked example | 0:50 |
-| 10 | Demo: the same run in the app (63 s) | Evidence: demo | 1:05 |
-| 11 | Results: how the case study measured up, and where it slips | Evidence: test, interpretation, limitation | 0:45 |
-| 12 | What we learned | Close | 0:40 |
+| 6 | What each part does, and what it did in the case study | Agent design | 1:00 |
+| 7 | How the web search works | Agent design | 0:45 |
+| 8 | Design choice: research that runs on your own laptop | Agent design: one design choice | 0:45 |
+| 9 | Case study: the questions the planner wrote, in the order asked | Agent design: worked example | 0:40 |
+| 10 | Case study: what it found, what it recommends | Agent design: worked example | 0:50 |
+| 11 | Demo: the same run in the app (66 s) | Evidence: demo | 1:10 |
+| 12 | Results: how the case study measured up, and where it slips | Evidence: test, interpretation, limitation | 0:45 |
+| 13 | What we learned | Close | 0:40 |
 
 Backups, titled by the question they answer: one model or many; what a run costs; would a bigger model help; other
 kinds of business and financial sources; how each finding is checked; do the agents actually help.
