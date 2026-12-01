@@ -152,31 +152,46 @@ the demo.
    for 4 weeks, for $100-300. Build the app only if 30+ climbers take part each week, at least 50% of requests find a
    partner, and at least 30% return in week 3.
 
-## 5. Design choice: a small, local model with small calls
+## 5. Design choice: an open model, run locally, with small calls
 
-We run Qwen 2.5 7B Instruct locally through Ollama and keep every model call small; code owns everything else.
+We run Qwen 2.5 7B Instruct, an open-weight model, on the founder's own laptop through Ollama, instead of calling a
+frontier model such as GPT or Claude over an API. Every call is kept small, and code owns everything else.
 
-**Why this model.**
+**Why open weights rather than a frontier API.** Per-run cost is *not* the main reason. The recorded run used about
+21,000 tokens (18,653 in, 2,337 out), which would cost cents at hosted prices. The reasons that matter:
+
+| Reason | Why it matters here | Evidence from this project |
+| --- | --- | --- |
+| An unlaunched idea is confidential | A founder's idea is their most sensitive asset at this stage. Locally, the idea, the evidence packets and every model reply never go to a model provider, so there are no provider retention or training terms to accept | The model server is `localhost:11434`. What leaves the machine is short keyword search queries and downloads of public web pages |
+| A fixed model makes our tests mean something | Hosted models are updated and retired without notice, so a score measured in November may not hold in December. Open weights are a file that does not change | Ollama model ID `845dbda0ea48`. Our ablation, validator benchmark and two saved-run regression tests stay valid, and `regenerate --with-model` re-reads saved evidence with the same model |
+| The model's job does not need frontier ability | Each call is narrow extraction: one question, at most 6 evidence items, a short JSON reply. The hard parts (arithmetic, verification, verdict) are done by code, and would have to be even with a frontier model, because frontier models can also miscite sources | In the recorded run, 19 of 19 calls returned valid JSON on the first try, with none cut off and none over the context window. The full 7B run met 4 of our 5 goals |
+| Nothing to sign up for | No account, API key, credit card, quota or rate limit. A first-time founder or student can run it many times; we re-ran the climbing idea repeatedly for the demo, the ablation and the tests | Keyless search (DuckDuckGo, Google News RSS, Wikipedia, Hacker News) completes the stack |
+| It was our brief | The project proposal committed to "open-source LLMs (Llama/Qwen) with a small tool library" and free tools | README, course deliverables |
+| It is a default, not a lock-in | The client speaks the OpenAI-compatible API, so a hosted model is a two-setting change (`LLM_BASE_URL`, `LLM_MODEL`); vLLM, llama.cpp and LM Studio work the same way | `llm.OpenAICompatLLM`; schema-constrained output via `response_format` |
+
+**Why Qwen 2.5 7B among open models.**
 
 | Reason | Detail |
 | --- | --- |
-| Open and free | Open weights; no API bill for a founder, and the model runs on their own machine |
-| Fits a student laptop | About 5 GB of memory on an 8 GB MacBook; the 14B version needs more than 8 GB |
+| Fits a student laptop | 4.7 GB at 4-bit quantisation, about 5 GB of memory on an 8 GB MacBook; the 14B version is 9.0 GB |
+| Permissive licence | Apache 2.0, so a founder can use it commercially |
 | Reliable structured output | Fills our JSON schemas consistently, which our checks depend on |
-| Free tools around it | DuckDuckGo search, Google News RSS, Wikipedia and Hacker News; no keys needed |
+| Big enough | The ablation (section 7) shows the step down to 3B costs a lot: 12 vs 20 of 27, and two unsupported claims accepted |
 
 **What the choice forces.** A 7B model with a 4,096-token context handles one narrow task well and loses track of
 large ones. So each call answers one question, sees at most 6 pieces of evidence (at most 2 from any one website), and
 returns a short JSON answer (about 450 tokens for an analyst). Temperature is 0.2. Code does all arithmetic, so the
 numbers in the memo always add up.
 
-**Trade-off.** Code can check words, numbers and places, but not meaning. A finding that reuses the right words while
-misreading its source can pass (section 8).
+**What we give up.** A frontier model would read meaning better, and that is exactly where we fail: code checks words,
+numbers and places, not meaning, and the 7B run overstated two evidence levels (section 8). The jump from 3B to 7B
+suggests quality keeps rising with model size. A hosted model would also be faster than 22 minutes on a laptop. We have
+not measured a frontier model. The fair test is the same frozen evidence run through 7B and a hosted model. If that
+shows a large gain, the best use is narrow: an optional hosted check on the few decisive findings, with the founder's
+consent, while the default stays local.
 
 **Alternatives we did not take.** One large prompt that writes the whole report would be simpler, but its numbers and
-claims could not be checked one by one, and a 4,096-token window cannot hold the evidence. A hosted model would read
-better, but costs money per run and sends the founder's idea to a third party. We tested the size choice directly with
-an ablation (section 7).
+claims could not be checked one by one, and a 4,096-token window cannot hold the evidence.
 
 ## 6. Evidence and interpretation
 
@@ -270,9 +285,9 @@ then gives a counting method instead of a number. Repairs rarely improved a ques
 Economics defaults are labelled rules of thumb. Results come from one idea; a second concept was run only on stub
 data.
 
-## 9. Presentation: 13 slides in about 9 minutes 25 seconds
+## 9. Presentation: 13 slides in about 9 minutes 30 seconds
 
-The talk follows the rubric in order and lands the takeaway before the 10-minute mark, with about 35 seconds to spare.
+The talk follows the rubric in order and lands the takeaway before the 10-minute mark, with about 30 seconds to spare.
 The deck is [presentation/Final_Presentation_AI_Startup_CoFounder.pptx](../presentation/Final_Presentation_AI_Startup_CoFounder.pptx);
 each slide's speaker notes carry its script and time.
 
@@ -286,7 +301,7 @@ each slide's speaker notes carry its script and time.
 | 6 | Inside the research: the 11 questions, how evidence is gathered, the checks | Agent design | 0:55 |
 | 7 | Following one idea, input to decision | Agent design: worked example | 0:50 |
 | 8 | Demo video | Evidence: demo | 1:00 |
-| 9 | Design choice: a small, local model | Agent design: one design choice | 0:45 |
+| 9 | Design choice: an open model, not a frontier API | Agent design: one design choice | 0:50 |
 | 10 | Did it meet our goals? | Evidence: test and interpretation | 0:50 |
 | 11 | Ablation: 3B vs 7B | Evidence: test | 0:40 |
 | 12 | How a false claim got through | Evidence: one limitation | 0:45 |
@@ -310,6 +325,12 @@ verdict is conditional, and the experiments exist to find out.
 **Isn't "validate first" a safe default?** It is the honest answer when the decisive assumptions lack evidence, which
 is common for an idea with no users. *Proceed* requires independent support for the problem, switching and payment.
 The memo also says exactly what would flip the verdict.
+
+**Why not just use GPT or Claude?** Not cost: a run is about 21,000 tokens, which is cents. Three reasons: the
+founder's unlaunched idea never goes to a model provider; open weights don't change, so our measurements stay valid;
+and the model's narrow job didn't need more (19 of 19 calls returned valid JSON on the first try). The honest cost is
+reading meaning, which is our main failure. A hosted model is a two-setting change, and comparing it on frozen
+evidence is the next experiment.
 
 **Is 7B really better than 3B?** On our one comparison, yes: 20 vs 12 of 27, and no unsupported claims. But it is one
 run per model, scored by us, with live searches 14 minutes apart. A fair test would freeze the evidence and run each
