@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .config import Config
 from .pipeline import Pipeline
+from . import founder
 from .render import model_for, render
 
 
@@ -48,7 +49,14 @@ def main(argv=None) -> int:
     parser.add_argument("--smoke", action="store_true",
                         help="short live smoke test: 3 competitor profiles, 1 question repair, small search budget, "
                              "12-minute ceiling")
+    parser.add_argument("--clarify", action="store_true",
+                        help="answer up to three quick questions about gaps in the idea before research starts")
     args = parser.parse_args(argv)
+    if args.clarify:
+        answers = {}
+        for q in founder.clarifying_questions(args.idea):
+            answers[q["field"]] = input("%s\n  (%s)\n> " % (q["question"], q["why"]))
+        args.idea = founder.with_answers(args.idea, answers)
 
     config = Config.from_env(
         backend="mock" if args.mock else None, offline=True if args.offline else None,

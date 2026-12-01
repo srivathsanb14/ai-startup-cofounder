@@ -19,7 +19,8 @@ SAFETY_TOKENS = 160  # chat template overhead, role headers, rounding
 # prompt still fits a 4K window. They are deliberately generous for the small JSON objects each role returns.
 ROLE_REPLY_TOKENS = {
     "coordinator": 700, "planner": 220, "candidates": 320, "profile": 650, "competitor_summary": 350,
-    "verifier": 450, "brief": 400, "analyst": 450, "qcritic": 350, "default": 600,
+    "verifier": 450, "brief": 400, "analyst": 450, "qcritic": 350, "judge": 500, "skeptic": 450,
+    "default": 600,
 }
 
 

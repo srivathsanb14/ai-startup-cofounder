@@ -306,7 +306,7 @@ def test_cli_writes_memo_appendix_and_data(tmp_path):
     out = tmp_path / "sub" / "r.md"
     assert main(["--mock", "--offline", "--fresh", "--out", str(out), "An app for matching farms with chefs"]) == 0
     data = json.loads(out.with_suffix(".json").read_text())
-    assert data["workflow"] == "questions-v1" and data["report_schema"] == "report-v4"
+    assert data["workflow"] == "questions-v2" and data["report_schema"] == "report-v4"
     assert out.read_text().startswith("# ") and (tmp_path / "sub" / "r-appendix.md").exists()
 
 

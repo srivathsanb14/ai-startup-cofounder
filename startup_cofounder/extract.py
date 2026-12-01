@@ -57,14 +57,16 @@ class Extractor:
         self.llm = llm
         self.on_call = on_call  # callback(dict) for traces: role, attempt, ok, seconds
 
-    def run(self, role: str, system: str, user: str, schema: Optional[dict] = None) -> Tuple[Optional[dict], Optional[str]]:
+    def run(self, role: str, system: str, user: str, schema: Optional[dict] = None,
+            temperature: Optional[float] = None) -> Tuple[Optional[dict], Optional[str]]:
         import time
         for attempt in range(3):
             content = user if attempt == 0 else user + REPAIR_NOTE
             messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
             started = time.monotonic()
             try:
-                reply = self.llm.chat(messages, json_mode=True, schema=schema)
+                reply = (self.llm.chat(messages, json_mode=True, schema=schema) if temperature is None else
+                         self.llm.chat(messages, json_mode=True, schema=schema, temperature=temperature))
             except Exception as exc:  # model server down, timeout after retries, budget reached ...
                 self._log(role, attempt, "error", started, str(exc)[:160])
                 return None, "%s: %s" % (type(exc).__name__, exc)

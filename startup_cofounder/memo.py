@@ -365,7 +365,7 @@ def render_appendix(model: dict, data: Optional[dict] = None) -> str:
           "validates every finding (support, source independence, geography, question fit). The synthesis rules, "
           "economics and experiments are deterministic. Frameworks: Y Combinator's idea-evaluation questions, "
           "Sequoia's business-plan outline, Strategyzer's assumptions mapping.", ""]
-    L += _sources(model, data or {}) + _runtime(data or {})
+    L += _sources(model, data or {}) + _runtime(data or {}) + _agentic(data or {})
     return "\n".join(L) + "\n"
 
 
@@ -403,4 +403,52 @@ def _runtime(d: dict) -> List[str]:
     if cfg:
         L.append("- Budget: %s min; context %s tokens; reply ceiling %s." % (
             cfg.get("run_minutes"), cfg.get("context_tokens"), cfg.get("max_tokens")))
+    return L
+
+
+def _agentic(d: dict) -> List[str]:
+    ag = (d.get("v4") or {}).get("agentic") or {}
+    if not ag:
+        return []
+    qs = (d.get("v4") or {}).get("questions") or {}
+    L = ["", "## J. Agent decisions", ""]
+    dec = [e for e in ag.get("decisions", []) if e.get("asked") not in (None, "final")]
+    if dec:
+        start = (ag["decisions"][0] or {}).get("pivotality", {})
+        L.append("- Decision value before research (pivotality: share of outcomes in which this assumption changes "
+                 "the verdict): %s." % (", ".join("%s %.2f" % kv for kv in sorted(start.items(), key=lambda x: -x[1]))
+                                        or "none"))
+        L.append("- Order asked: %s." % " -> ".join(e["asked"] for e in dec))
+        final = dec[-1]["verdict_now"]
+        settled = next((e["step"] for e in dec if all(x["verdict_now"] == final for x in dec if x["step"] >= e["step"])),
+                       None)
+        L.append("- Provisional verdict was %s from question %s of %d onwards." % (final.replace("_", " "), settled,
+                                                                                   len(dec)))
+    for sid in ag.get("skeptic", []):
+        q = qs.get(sid) or {}
+        against = [f for f in q.get("findings") or [] if f.get("role") == "finding" and f.get("stance") == "contradicts"
+                   and f.get("status") in ("supported", "partially_supported")]
+        L.append("- Skeptic %s (%s): %s; %d usable finding(s) against." % (sid, ", ".join(q.get("hypotheses", [])),
+                                                                         STATUS_WORD.get(q.get("status"), q.get("status")),
+                                                                         len(against)))
+    v = ag.get("verification") or {}
+    if v.get("checked"):
+        L.append("- Judges: %d decisive finding(s) re-read by %s; %d changed." % (
+            v["checked"], "; ".join("%s (control %s)" % (j["judge"], j["control"]) for j in v.get("judges", [])),
+            len(v.get("changes", []))))
+        for ch in v.get("changes", []):
+            L.append("  - %s: %s -> %s; stance %s -> %s (%s)." % (ch["finding"], ch["status_before"], ch["status_after"],
+                                                                 ch["stance_before"], ch["stance_after"], ch["decision"]))
+    for qid, c in (ag.get("consistency") or {}).items():
+        L.append("- Self-consistency %s: %d samples, %d finding(s) kept, %d dropped for low agreement." % (
+            qid, c["samples"], c["kept"], c["dropped"]))
+    for qid, e in (ag.get("escalations") or {}).items():
+        L.append("- Escalation %s: %s -> %s with the larger model (%s kept)." % (qid, e["status_before"],
+                                                                               e["status_after"], e["kept"]))
+    les = ag.get("lessons") or {}
+    if les.get("records"):
+        L.append("- Lessons from %d earlier run(s): %d queries promoted, %d skipped." % (
+            les["records"], les.get("promoted", 0), les.get("dropped", 0)))
+    for r in d.get("founder_results") or []:
+        L.append("- Founder result (%s) on %s: %s, %s." % (r["date"], r["hypothesis"], r["outcome"], r["note"]))
     return L

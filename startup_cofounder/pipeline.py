@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import copy
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -24,7 +25,10 @@ from . import analyst as analystlib
 from . import brief as brieflib
 from . import claims as claimlib
 from . import competitors as comp
-from . import identity, metrics, retrieval, schemas, tokens
+from . import decision, identity, metrics, retrieval, schemas, tokens
+from . import lessons as lessonslib
+from . import redteam
+from . import verify as verifylib
 from . import questions as qlib
 from .agents import AgentResult
 from .budget import RunBudget
@@ -32,14 +36,14 @@ from .checkpoint import Checkpoint, run_key
 from .config import Config
 from .evidence import EvidenceLedger, normalize_findings
 from .extract import Extractor, system_prompt
-from .llm import build_llm
+from .llm import MockLLM, OpenAICompatLLM, build_llm
 from .passages import PassageIndex
 from .relevance import RelevanceBook, ResearchFrame
 from .research import ACTION_SCHEMA, ACTION_TEXT, Limits, RunLimits, SectionResearch, SectionResearcher
 from .tools import Http
 from .validators import vendor_domains
 
-WORKFLOW_VERSION = "questions-v1"
+WORKFLOW_VERSION = "questions-v2"
 STATUS_RANK = {"insufficient": 0, "evidence_located": 1, "partial": 2, "answered": 3}
 COMPETITOR_TASK = "Who are the top existing players, what do they charge, where are they weak?"
 COORDINATOR_MISSION = (
@@ -158,9 +162,18 @@ class Pipeline:
         self.ex = Extractor(self.llm, on_call=self._llm_trace)
         self.ex_fast = Extractor(self.fast, on_call=self._llm_trace)
         self.on_event = on_event or (lambda e: None)
+        self.ex_judge2 = self._extractor_for(config.second_judge_model)
+        self.ex_escalate = self._extractor_for(config.escalate_model)
         self.budget = RunBudget()
         self.started = time.monotonic()
         Http.configure(config.cache_dir, config.offline)
+
+    def _extractor_for(self, model: str) -> Optional[Extractor]:
+        """A separate model client (second judge, escalation), or None when not configured."""
+        if not model:
+            return None
+        client = MockLLM() if self.config.backend == "mock" else OpenAICompatLLM(self.config, model=model)
+        return Extractor(client, on_call=self._llm_trace)
 
     def _llm_trace(self, entry: dict) -> None:
         if self._run is not None:
@@ -428,8 +441,13 @@ class Pipeline:
                           "limitation": research.get("limitation", "")})
         return AgentResult(role, out, findings, trace)
 
-    def _extract_fn(self, role: str):
-        return lambda system, user, schema: self.ex_fast.run(role, system, user, schema)
+    def _extract_fn(self, role: str, temperature: Optional[float] = None, ex: Optional[Extractor] = None):
+        ex = ex or self.ex_fast
+
+        def call(system, user, schema):
+            m = re.match(r"ROLE: (\w+)", system or "")  # the prompt's own role (analyst, skeptic, judge ...)
+            return ex.run(m.group(1) if m else role, system, user, schema, temperature=temperature)
+        return call
 
     def _comp_context(self, r: _Run):
         raw = r.state["raw"].get("section:competitor") or {}
@@ -438,11 +456,12 @@ class Pipeline:
         known = [c for c in comps if c.get("verified")]  # raw search candidates are not products
         return names, vendor_domains(known), [c["name"] for c in known]
 
-    def _question(self, r: _Run, an, q, repair: Optional[str] = None, prior: Optional[dict] = None) -> dict:
+    def _question(self, r: _Run, an, q, repair: Optional[str] = None, prior: Optional[dict] = None,
+                  role: str = "analyst") -> dict:
         names, vendors, products = self._comp_context(r)
         shared = r.book.relevant_ids([s.id for s in r.ledger.all()], r.ledger, minimum="relevant")
         self._emit(q.topic, "start", phase="retrying" if repair else "searching", question=q.text)
-        out = an.investigate(q, shared, vendors, products, repair=repair, prior=prior)
+        out = an.investigate(q, shared, vendors, products, repair=repair, prior=prior, role=role)
         self._emit(q.topic, "done", "%s: %s (%d finding(s))" % (q.id, out["status"], len(out["findings"])),
                    phase="done")
         r.log({"type": "question", "id": q.id, "status": out["status"], "attempt": out["attempt"],
@@ -469,33 +488,76 @@ class Pipeline:
         r.stage("section:competitor", lambda: self._competitors(r, sections_left=4))
         names, _, _ = self._comp_context(r)
         qs = qlib.catalog(b, names)
+        comps_raw = [c for c in (r.state["raw"].get("section:competitor") or {}).get("competitors", [])
+                     if isinstance(c, dict)]
+
+        # lessons from earlier runs on similar ideas: proven queries first, empty ones skipped
+        lpath = (cfg.cache_dir / "lessons.json") if (cfg.lessons and cfg.cache_dir) else None
+        recalled = lessonslib.recall(lpath, b.category or r.category) if lpath else []
+        lessons_log = lessonslib.apply(qs, recalled) if recalled else {"records": 0}
+        if recalled:
+            self._emit("pipeline", "lessons", "%d earlier run(s): %d queries promoted, %d skipped" % (
+                lessons_log["records"], lessons_log["promoted"], lessons_log["dropped"]))
+
+        model_on = cfg.backend != "none"
         an = analystlib.Analyst(r.ledger, r.index, r.book, b, self._run_limits,
                                 lambda role, status, detail, **k: self._emit(role, status, detail, **k),
-                                self._extract_fn("analyst") if cfg.backend != "none" else None,
-                                cfg.context_tokens, cfg.max_tokens)
+                                self._extract_fn("analyst") if model_on else None,
+                                cfg.context_tokens, cfg.max_tokens,
+                                hot_fn=self._extract_fn("analyst", temperature=0.7) if model_on else None,
+                                escalate_fn=self._extract_fn("analyst", ex=self.ex_escalate)
+                                if (model_on and self.ex_escalate) else None,
+                                samples=cfg.consistency_samples)
+
+        # decision-driven order: always ask next the question whose assumptions can most change the verdict
         results: Dict[str, dict] = {}
-        for q in qs:
+        decisions: List[dict] = []
+        snap = decision.snapshot(b, results, comps_raw)
+        piv = decision.pivotality(b, snap)
+        if cfg.decision_planner:
+            decisions.append(decision.trace_entry(0, None, snap, piv))
+            self._emit("pipeline", "planning", "decision value: " + decision.describe(piv))
+            top = decision.decisive_hypotheses(b, piv, max(1, cfg.consistency_questions))
+            an.sample_ids = set(decision.questions_for(b, top, qs)[:cfg.consistency_questions])
+        remaining = list(qs)
+        step = 0
+        while remaining:
+            q = decision.next_question(b, remaining, piv) if cfg.decision_planner else remaining[0]
+            remaining.remove(q)
+            skip = ""
             if not self._research_available():
+                skip = "not researched: time budget reached"
+            elif cfg.decision_planner and cfg.decision_stop and step > 0 and not decision.can_change_verdict(q, piv):
+                skip = "not researched: its answer can no longer change the verdict"
+            if skip:
                 results[q.id] = {"id": q.id, "topic": q.topic, "question": q.text, "hypotheses": q.hypotheses,
                                  "status": "insufficient", "findings": [], "queries": [], "packet": [], "answer": "",
-                                 "unknown": "not researched: time budget reached", "mode": "skipped", "attempt": 0}
+                                 "unknown": skip, "mode": "skipped", "attempt": 0}
                 continue
             results[q.id] = r.stage("q:" + q.id, lambda q=q: self._question(r, an, q))
+            step += 1
+            if cfg.decision_planner:
+                snap = decision.snapshot(b, results, comps_raw)
+                piv = decision.pivotality(b, snap)
+                decisions.append(decision.trace_entry(step, q.id, snap, piv))
 
-        # one question-fit review call, then bounded, measured repairs of the weakest important questions
+        # one question-fit review call, then bounded, measured repairs of the weakest, most decisive questions
         verdicts = r.stage("qreview", lambda: analystlib.review_answers(
             list(results.values()), b, self._extract_fn("qcritic"), cfg.context_tokens, cfg.max_tokens))
         importance = {h.id: h.importance for h in b.hypotheses}
         need = []
         for q in qs:
             res, v = results[q.id], (verdicts or {}).get(q.id, {})
+            if res.get("mode") == "skipped":
+                continue
             reason = ("no usable evidence" if res["status"] == "insufficient" else
                       "reviewer: answer does not address the question (%s)" % v.get("reason", "")
                       if v.get("verdict") == "no" else "")
             if reason:
-                need.append((-max([importance.get(h, 1) for h in q.hypotheses] or [1]), q, reason))
+                value = max([piv.get(h, 0.0) for h in q.hypotheses] or [0.0]) if cfg.decision_planner else 0.0
+                need.append((-value, -max([importance.get(h, 1) for h in q.hypotheses] or [1]), q, reason))
         repair_log = []
-        for _, q, reason in sorted(need, key=lambda x: (x[0], x[1].id))[:cfg.question_repairs]:
+        for _, _, q, reason in sorted(need, key=lambda x: (x[0], x[1], x[2].id))[:cfg.question_repairs]:
             if not self._research_available() or not q.fallback:
                 continue
             before = results[q.id]
@@ -511,6 +573,43 @@ class Pipeline:
             if improved:
                 results[q.id] = after
         r.log({"type": "repairs", "log": repair_log})
+
+        # red team: look specifically for evidence against the most decisive assumptions
+        skeptic_ids: List[str] = []
+        if cfg.skeptic and model_on:
+            snap = decision.snapshot(b, results, comps_raw)
+            piv = decision.pivotality(b, snap)
+            targets = decision.decisive_hypotheses(b, piv, cfg.skeptic) or [
+                h.id for h in b.hypotheses if h.importance >= 3][:cfg.skeptic]
+            for hid in targets:
+                if not self._research_available():
+                    break
+                sq = redteam.skeptic_question(b, hid, qs)
+                results[sq.id] = r.stage("skeptic:" + hid, lambda sq=sq: self._question(r, an, sq, role="skeptic"))
+                skeptic_ids.append(sq.id)
+                for h in b.hypotheses:
+                    if h.id == hid and sq.id not in h.questions:
+                        h.questions.append(sq.id)
+            bd["hypotheses"] = [h.to_dict() for h in b.hypotheses]
+
+        # two-judge verification of the findings that currently move the verdict
+        verification = {"checked": 0}
+        if cfg.verify_decisive and model_on and self._research_available():
+            snap = decision.snapshot(b, results, comps_raw)
+            piv = decision.pivotality(b, snap)
+            judges = [("judge-1 (%s)" % getattr(self.fast, "model", "mock"), self._extract_fn("judge"))]
+            if self.ex_judge2:
+                judges.append(("judge-2 (%s)" % cfg.second_judge_model, self._extract_fn("judge", ex=self.ex_judge2)))
+            verification = r.stage("verify", lambda: verifylib.verify(results, b, judges, r.ledger, cfg.context_tokens,
+                                                                      cfg.max_tokens, piv))
+            for ch in verification.get("changes", []):
+                verifylib.requalify(results[ch["question"]])
+            r.log({"type": "verification", **verification})
+            if verification.get("checked"):
+                self._emit("pipeline", "verified", "%d decisive finding(s) checked by %d judge(s); %d changed" % (
+                    verification["checked"], len(judges), len(verification.get("changes", []))))
+        final = decision.snapshot(b, results, comps_raw)
+        decisions.append(dict(decision.trace_entry(step, "final", final, decision.pivotality(b, final))))
 
         # assemble: competitor section kept as before; question findings become claims for validation display
         comp_res = self._result(r, "competitor", r.state["raw"].get("section:competitor"))
@@ -530,8 +629,9 @@ class Pipeline:
         status = "partial" if self.budget.expired else "complete"
         if status == "partial":
             warnings.append("Time budget reached before every question was researched.")
-        stats = {name: dict(client.stats) for name, client in (("main", self.llm), ("fast", self.fast))
-                 if hasattr(client, "stats")}
+        clients = [("main", self.llm), ("fast", self.fast)]
+        clients += [(name, ex.llm) for name, ex in (("judge2", self.ex_judge2), ("escalate", self.ex_escalate)) if ex]
+        stats = {name: dict(client.stats) for name, client in clients if hasattr(client, "stats")}
         self._emit("pipeline", "done", "%d/%d questions answered at least partly" % (answered, len(statuses)))
         out = Assessment(
             idea=idea, created=date.today().isoformat(), plan=plan, results={"competitor": comp_res},
@@ -544,7 +644,19 @@ class Pipeline:
                    "core": sorted(r.frame.core), "anchors": sorted(r.frame.anchors)},
             trace=r.trace + [{"type": "selection", **e} for e in r.selection_log], run_info=self._run_info(WORKFLOW_VERSION, stats, cfg),
             v4={"brief": bd, "questions": results, "question_review": verdicts or {}, "repairs": repair_log,
-                "illustrative_projection": cfg.illustrative_projection})
+                "illustrative_projection": cfg.illustrative_projection,
+                "agentic": {"decisions": decisions, "skeptic": skeptic_ids, "verification": verification,
+                            "lessons": lessons_log,
+                            "consistency": {k: v["consistency"] for k, v in results.items() if v.get("consistency")},
+                            "escalations": {k: v["escalation"] for k, v in results.items() if v.get("escalation")},
+                            "settings": {"decision_planner": cfg.decision_planner, "decision_stop": cfg.decision_stop,
+                                         "verify_decisive": cfg.verify_decisive,
+                                         "second_judge_model": cfg.second_judge_model, "skeptic": cfg.skeptic,
+                                         "consistency_samples": cfg.consistency_samples,
+                                         "consistency_questions": cfg.consistency_questions,
+                                         "escalate_model": cfg.escalate_model, "lessons": cfg.lessons}}})
+        if lpath and model_on and cfg.backend != "mock":
+            lessonslib.save(lpath, lessonslib.learn(results, sources, b.category or r.category, b.geography))
         self._run = None
         return out
 

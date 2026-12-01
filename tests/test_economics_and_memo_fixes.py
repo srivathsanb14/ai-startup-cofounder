@@ -79,7 +79,7 @@ def test_thirty_day_plan_matches_experiment_count():
 def test_saved_run_records_questions_workflow():
     from startup_cofounder.pipeline import Assessment, WORKFLOW_VERSION
     a = Assessment(idea="x", created="2026-11-30", plan={}, results={}, sources=[], v4={"brief": {}})
-    assert WORKFLOW_VERSION == "questions-v1" and a._raw_dict()["workflow"] == WORKFLOW_VERSION
+    assert WORKFLOW_VERSION == "questions-v2" and a._raw_dict()["workflow"] == WORKFLOW_VERSION
 
 
 def test_planner_cannot_invent_exclusions():

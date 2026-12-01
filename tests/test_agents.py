@@ -331,7 +331,7 @@ def test_repairs_are_targeted_and_measured(coffee):
     for r in m["repairs"]:
         assert r["question"] in m["questions"] and r["kept"] in ("repair", "original")
         assert r["improved"] == (r["kept"] == "repair")
-    assert d["run_info"]["workflow"] == "questions-v1"
+    assert d["run_info"]["workflow"] == "questions-v2"
 
 
 def test_report_structure_and_length(nov6, coffee):

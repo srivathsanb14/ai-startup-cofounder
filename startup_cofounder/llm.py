@@ -148,7 +148,17 @@ class MockLLM:
         if role == "qcritic":
             return json.dumps({"verdicts": [{"id": q, "verdict": "yes", "reason": "[mock]"}
                                             for q in re.findall(r"^(Q-[A-Z]\d+) \|", first_user, re.M)]})
-        if role == "analyst":  # quotes the first evidence sentence that is not a question; never interprets
+        if role == "judge":  # passage check by word overlap; stance from the claimed direction words (conservative)
+            items = []
+            for iid, finding, passage, hyp in re.findall(
+                    r"ITEM (\S+)\n  FINDING: (.+)\n  PASSAGE: (.+)\n  HYPOTHESIS: (.+)", first_user):
+                words = set(re.findall(r"[a-z]{4,}", finding.lower()))
+                hit = len(words & set(re.findall(r"[a-z]{4,}", passage.lower())))
+                against = re.search(r"works fine|would not|won't|went back|no need|don't need|stopped", finding, re.I)
+                items.append({"id": iid, "passage": "yes" if words and hit >= 0.6 * len(words) else "no",
+                              "hypothesis": "contradicts" if against else "supports", "reason": "[mock] overlap"})
+            return json.dumps({"items": items})
+        if role in ("analyst", "skeptic"):  # quotes the first evidence sentence that is not a question
             items = re.findall(r"\[(E\d+)\] (.+)\n\s+url: .+\n\s+(.+)", first_user)
             for sid, title, snippet in items:
                 sent = next((s for s in re.split(r"(?<=[.!?])\s+", snippet) if len(s) > 30 and not s.strip()

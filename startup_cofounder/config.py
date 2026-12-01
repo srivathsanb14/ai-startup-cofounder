@@ -49,6 +49,16 @@ class Config:
     claim_check: bool = True  # model-based claim verification (fallible; recorded separately)
     question_repairs: int = 3  # per-question repair attempts per run (field-specific, measured)
     illustrative_projection: bool = False  # show a 5-year projection even when its inputs are not evidence-based
+    # agentic layer (see docs/DESIGN.md, "Agentic layer")
+    decision_planner: bool = True  # order questions and repairs by how much each assumption can change the verdict
+    decision_stop: bool = False  # skip questions that can no longer change the verdict (off: keep full coverage)
+    verify_decisive: bool = True  # two-judge check of the findings that move the verdict
+    second_judge_model: str = ""  # a different model for the second judge (empty: one judge)
+    skeptic: int = 2  # red-team investigations of the most decisive assumptions (0 = off)
+    consistency_samples: int = 3  # analyst samples for the most decisive questions (1 = off)
+    consistency_questions: int = 2  # how many decisive questions get sampled
+    escalate_model: str = ""  # bigger model to re-ask questions the main model could not answer (empty: off)
+    lessons: bool = True  # read and write lessons from earlier runs
     cache_dir: Path = ROOT / ".cache"
     output_dir: Path = ROOT / "outputs"
 
@@ -85,6 +95,15 @@ class Config:
             claim_check=env.get("CLAIM_CHECK", "1") != "0",
             question_repairs=max(0, int(env.get("QUESTION_REPAIRS", cls.question_repairs))),
             illustrative_projection=env.get("ILLUSTRATIVE_PROJECTION", "0") == "1",
+            decision_planner=env.get("DECISION_PLANNER", "1") != "0",
+            decision_stop=env.get("DECISION_STOP", "0") == "1",
+            verify_decisive=env.get("VERIFY_DECISIVE", "1") != "0",
+            second_judge_model=env.get("SECOND_JUDGE_MODEL", cls.second_judge_model),
+            skeptic=max(0, int(env.get("SKEPTIC", cls.skeptic))),
+            consistency_samples=max(1, int(env.get("CONSISTENCY_SAMPLES", cls.consistency_samples))),
+            consistency_questions=max(0, int(env.get("CONSISTENCY_QUESTIONS", cls.consistency_questions))),
+            escalate_model=env.get("ESCALATE_MODEL", cls.escalate_model),
+            lessons=env.get("LESSONS", "1") != "0",
         )
         for key, value in overrides.items():
             if value is not None:

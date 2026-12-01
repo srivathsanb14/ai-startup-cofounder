@@ -11,9 +11,11 @@ import threading
 import time
 from datetime import datetime
 from pathlib import Path
+from typing import Optional
 
 import streamlit as st
 
+from startup_cofounder import founder
 from startup_cofounder.cli import describe_event
 from startup_cofounder.config import Config
 from startup_cofounder.pipeline import Pipeline
@@ -117,7 +119,7 @@ def _metric(col, key, value, sub) -> None:
                  % (E(key), E(value), E(sub)), unsafe_allow_html=True)
 
 
-def show(data: dict, stem: str) -> None:
+def show(data: dict, stem: str, path: Optional[Path] = None) -> None:
     model = model_for(data)
     memo, appendix = render(model, data)
     syn, brief, econ = model["synthesis"], model.get("brief") or {}, model.get("economics") or {}
@@ -150,8 +152,8 @@ def show(data: dict, stem: str) -> None:
     _metric(m4, "First experiment", first.get("duration", "n/a"), short(first.get("cost", ""), 30))
     st.write("")
 
-    t_sum, t_q, t_exp, t_memo, t_diag = st.tabs(["Summary", "Research questions", "Experiments", "Full memo",
-                                                 "Diagnostics"])
+    t_sum, t_q, t_exp, t_agent, t_memo, t_diag = st.tabs(["Summary", "Research questions", "Experiments",
+                                                          "Agent decisions", "Full memo", "Diagnostics"])
     with t_sum:
         left, right = st.columns([3, 2], gap="large")
         with left:
@@ -193,6 +195,62 @@ def show(data: dict, stem: str) -> None:
                   '<div><b>Next step</b>%s</div></div></div>'
                   % (i, E(x.get("hypothesis_id", "")), E(x.get("method", "")), E(x.get("threshold", "")),
                      E(x.get("cost", "")), E(x.get("duration", "")), E(x.get("next") or x.get("success", ""))))
+        if path is not None and syn.get("experiments"):
+            st.write("")
+            _html('<div class="eyebrow">Ran an experiment? Record the result</div>')
+            st.caption("Each result becomes first-hand evidence on that assumption, labelled as founder-reported. "
+                       "The recommendation is recomputed by the same rules.")
+            picks = {}
+            for x in syn["experiments"]:
+                hid = x.get("hypothesis_id", "")
+                c1, c2 = st.columns([1, 3])
+                outcome = c1.radio(hid, ["Not run", "Passed", "Failed"], horizontal=False, key="res-" + stem + hid)
+                note = c2.text_input("What you saw (%s)" % short(x.get("threshold", ""), 70), key="note-" + stem + hid)
+                if outcome != "Not run":
+                    picks[hid] = {"outcome": "pass" if outcome == "Passed" else "fail", "note": note}
+            if st.button("Update the recommendation", disabled=not picks, key="upd-" + stem):
+                out = founder.update(path, picks)
+                st.success("Recommendation: %s → %s" % (out["verdict_before"], out["verdict_after"]))
+                st.rerun()
+        for r in data.get("founder_results") or []:
+            st.caption("Founder result %s · %s: %s (%s)" % (r["date"], r["hypothesis"], r["outcome"], r["note"]))
+    with t_agent:
+        ag = (data.get("v4") or {}).get("agentic") or {}
+        if not ag:
+            st.info("This run was made before the agentic layer existed.")
+        else:
+            st.caption("How the agents decided what to do. Order of questions: always the one whose assumptions can "
+                       "most change the verdict (pivotality, 0-1). Skeptic: searches for evidence against the most "
+                       "decisive assumptions. Judges: re-read every finding that moves the verdict.")
+            steps = [e for e in ag.get("decisions", []) if e.get("asked") not in (None, "final")]
+            if steps:
+                st.dataframe([{"step": e["step"], "asked": e["asked"], "verdict after": e["verdict_now"],
+                               "most decisive now": ", ".join("%s %.2f" % kv for kv in sorted(
+                                   e["pivotality"].items(), key=lambda kv: -kv[1])[:2])} for e in steps],
+                             hide_index=True, use_container_width=True)
+            qsd = model["questions"]
+            for sid in ag.get("skeptic", []):
+                q = qsd.get(sid) or {}
+                st.markdown("**Skeptic %s** · %s · %s" % (sid, q.get("status", ""), short(q.get("question", ""), 120)))
+                for f in q.get("findings") or []:
+                    if f.get("role") == "finding":
+                        st.caption("%s (%s, %s)" % (short(f.get("text", ""), 200), f.get("stance"), f.get("status")))
+            ver = ag.get("verification") or {}
+            if ver.get("checked"):
+                st.markdown("**Judges** · %d decisive finding(s) checked · %s" % (ver["checked"], "; ".join(
+                    "%s: control %s" % (j["judge"], j["control"]) for j in ver.get("judges", []))))
+                for ch in ver.get("changes", []):
+                    st.caption("%s: %s → %s, stance %s → %s · %s" % (ch["finding"], ch["status_before"],
+                               ch["status_after"], ch["stance_before"], ch["stance_after"], ch["decision"]))
+            for qid, c in (ag.get("consistency") or {}).items():
+                st.caption("Self-consistency %s: %d samples, kept %d, dropped %d (agreement %s)" % (
+                    qid, c["samples"], c["kept"], c["dropped"], c.get("agreement")))
+            for qid, e in (ag.get("escalations") or {}).items():
+                st.caption("Escalated %s to the larger model: %s → %s (%s kept)" % (
+                    qid, e["status_before"], e["status_after"], e["kept"]))
+            if (ag.get("lessons") or {}).get("records"):
+                st.caption("Lessons from %(records)d earlier run(s): %(promoted)d queries promoted, %(dropped)d skipped"
+                           % ag["lessons"])
     with t_memo:
         d1, d2, d3 = st.columns(3)
         d1.download_button("Decision memo (.md)", memo, file_name=stem + "-memo.md", use_container_width=True)
@@ -242,7 +300,7 @@ with st.sidebar:
 if choice != "(new idea)":
     path = defaults.output_dir / choice
     try:
-        show(json.loads(path.read_text()), path.stem)
+        show(json.loads(path.read_text()), path.stem, path)
     except (OSError, ValueError) as exc:
         st.error("Could not open %s: %s" % (choice, exc))
     st.stop()
@@ -252,7 +310,15 @@ _html('<div class="hero"><div class="eyebrow">New idea</div><h1>Test a startup i
       'its source, and writes a short decision memo with the cheapest experiments to run first.</p></div>')
 idea = st.text_area("Your idea", height=110, label_visibility="collapsed",
                     placeholder="e.g. A subscription service that matches small restaurants with local farms for weekly produce")
+answers = {}
+if len(idea.strip()) >= 8:
+    asks = founder.clarifying_questions(idea)
+    if asks:
+        with st.expander("A few quick questions that sharpen the research (optional)", expanded=True):
+            for a in asks:
+                answers[a["field"]] = st.text_input(a["question"], key="clarify-" + a["field"], help=a["why"])
 go = st.button("Research this idea", type="primary", disabled=len(idea.strip()) < 8)
+idea = founder.with_answers(idea, answers)
 
 if not go:
     st.write("")
@@ -324,4 +390,5 @@ else:
         st.caption("Saved in the outputs folder: %s (+ -appendix.md and .json)" % box["saved"])
     if box.get("save_error"):
         st.warning("Automatic saving failed; use the download buttons. " + box["save_error"])
-    show(box["result"].to_dict(), box.get("stem", "assessment"))
+    show(box["result"].to_dict(), box.get("stem", "assessment"),
+         config.output_dir / (box["stem"] + ".json") if box.get("stem") else None)

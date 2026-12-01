@@ -171,8 +171,9 @@ def market_count(questions: Dict[str, dict], brief) -> Optional[dict]:
 
 def wtp_findings(questions: Dict[str, dict]) -> List[dict]:
     q = questions.get("Q-W1") or {}
+    # a finding AGAINST paying ("would not pay more than $10") is a ceiling, not evidence that customers will pay
     return [f for f in q.get("findings") or [] if f.get("role") == "finding" and f.get("status") in synthesis.USABLE
-            and economics.prices_in(f.get("text", ""))]
+            and f.get("stance") != "contradicts" and economics.prices_in(f.get("text", ""))]
 
 
 def saved_questions(d: dict, brief, comps: List[dict], extract_fn: Optional[Callable] = None) -> Dict[str, dict]:
