@@ -26,7 +26,10 @@ validated data.
 
 Small, schema-constrained calls to **Qwen 2.5 7B Instruct** (open weights, run locally with Ollama, about 5 GB of
 memory). Code does the searching, the validation, the arithmetic, the verdict and the experiments. Plain Python, no
-agent framework; every stage is checkpointed. Details: [docs/DESIGN.md](docs/DESIGN.md).
+agent framework; every stage is checkpointed. Architecture: an orchestrator runs nine narrow agents (coordinator,
+brief, research planner, competitor extractor, profiler, summariser, fact-checker, question analyst, question critic);
+only the research planner steers a loop, and code validates each action it proposes. Agent roster and control flow:
+[docs/REPORT.md](docs/REPORT.md#3-agent-architecture). Details: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Results
 

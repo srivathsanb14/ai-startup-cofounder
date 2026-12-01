@@ -50,7 +50,75 @@ The model only reads sources and writes short structured answers. Code runs the 
 does the arithmetic, picks the verdict and writes the experiments. The orchestrator is plain Python with checkpoints,
 no agent framework.
 
-## 3. Agent design: one idea from input to decision
+## 3. Agent architecture
+
+The system is an **orchestrator-workers** design. A plain-Python orchestrator (`pipeline.py`) runs a fixed sequence of
+stages. Inside them, nine narrow agent roles each do one job through a single, schema-constrained call to Qwen 2.5 7B.
+Agents propose; code decides. No agent calls a tool, writes a number or picks the verdict itself.
+
+![Agent architecture: one orchestrator, nine narrow model roles, code in control](report/architecture.png)
+
+**The agents.** Each role has its own mission, JSON schema and reply cap (`tokens.py`). It sees only what code gives
+it, and code checks its output before anything else uses it.
+
+| Agent | Sees | Returns (reply cap) | What code does with it |
+| --- | --- | --- | --- |
+| Coordinator | the idea | research frame: category, customer, payer, place, keywords (700 tokens) | scores every later source against this frame |
+| Brief agent | the idea | restatement, customer, payer, place (400) | rejects added concepts such as "dating"; builds about 9 ranked hypotheses |
+| Research planner | the question, queries tried, top 10 results | one action: `search`, `fetch` a listed result, or `finish` (220) | validates the action, then runs it or refuses it (see below) |
+| Candidate extractor | relevant search results | competitor names (320) | keeps a name only if it appears in the evidence |
+| Profiler (up to 4) | evidence about one name | description, pricing, findings (650) | verifies identity: the name must appear with the product category; merges by domain |
+| Landscape summariser | verified profiles only | summary, white space (350) | not called at all if no competitor is verified |
+| Fact-checker | up to 5 claims with their passages, plus a hidden control | supported / partly / unsupported per claim (450) | ignores the whole batch if it accepts the control |
+| Question analyst (9-14) | one question, at most 6 evidence items | answer, findings with evidence ids, unknowns (450) | validates every finding (section 6); "answered" needs independent support |
+| Question critic | all questions with their answers | does each answer address its question? (350) | queues up to 3 repairs of the weakest important questions |
+
+**Control flow.** The orchestrator decides the order: plan, then competitors (so questions about switching and price
+can name real products), then the questions, then the code-only stages. Only one place lets a model steer: the
+competitor **research loop** (`research.py`). It is a bounded observe-act loop:
+
+1. Code runs seed searches and the relevance gate. When a search returns nothing relevant, code rewrites the query
+   itself.
+2. The planner sees what has been tried and what came back, and proposes one action.
+3. `validate_action` accepts only a known tool, a new query of 3-120 characters with no URLs or control characters,
+   or a page from the listed results that is public, readable and not yet read. It also checks the budget is left.
+4. Code runs the accepted action, scores the new results and loops. The loop stops after 2 planner steps, when there
+   is enough relevant evidence, when the budget or time runs out, or after two invalid proposals in a row.
+
+The analysts have no planner: each question already carries targeted queries, a disconfirming query and fallbacks, so
+code runs those and gives the analyst a packet. A planner there would add a model call per question without adding
+information the question does not already carry, and planning in code keeps runs repeatable.
+
+**Tools.** `web_search` (Brave, SearXNG or DuckDuckGo), `news_search` (Google News RSS), `wikipedia`, `hn_search` and a
+page reader. Only code calls them. Every result is cached for a day so runs can be repeated, and a failing tool
+returns an error result instead of crashing the run.
+
+**Memory and state.** The **evidence ledger** is the shared memory: every search result and every passage from a page
+read in full gets an id (E1, E2, ...). Agents can cite only ids they were shown, and a finding is checked against the
+exact passage it cites. Each finished stage is checkpointed to `.cache/runs/`, so an interrupted run resumes where it
+stopped. Every model call, search, rejected action and repair is written to the run's JSON trace.
+
+**Self-correction, at three levels.**
+
+| Level | Mechanism |
+| --- | --- |
+| Output format | Invalid or cut-off JSON is retried up to 2 times with a request for a shorter answer; the failed reply is not appended, so the prompt never outgrows the context window |
+| Answer quality | The question critic flags answers that miss their question; repairs re-ask with other source types, and code keeps a repair only if its status or count of independent findings improves |
+| Claim support | The fact-checker re-reads claims against their passages; a control item that supports nothing catches a checker that agrees with everything |
+
+**Guardrails.** Web text is wrapped as untrusted data, and instruction-like phrases are removed before it reaches a
+prompt (`relevance.neutralize`). Nothing a model writes is executed. Each run has caps of 45 searches and 16 page
+reads, plus a time ceiling that stops research early enough to still write the report.
+
+**In the recorded run** (`outputs/`, the run shown in the demo), the model was called 19 times: coordinator 1,
+brief 1, planner 1, candidate extractor 2, analysts 13 (11 questions plus 2 repairs), critic 1. The planner asked to read
+result E6; code refused because it was not a public HTML page, and the loop ended. No candidate name passed the
+evidence check, so the profiler and the summariser were never called, rather than describing competitors that had
+not been confirmed. Two questions came back with no usable evidence, and code repaired both. *"Is the problem real?"*
+(which the critic had also flagged) went from *insufficient* to *answered*, so code kept the repair. *"Where do
+climbers gather?"* did not improve, so code kept the original.
+
+## 4. Agent design: one idea from input to decision
 
 The climbing idea ends in *validate first*, with one cheap experiment to run before building anything. Numbers below
 come from the full Qwen 2.5 7B run (22 minutes, 26 model calls); the example searches come from the run recorded in
@@ -69,7 +137,7 @@ the demo.
    build and risk. For *"How do climbers find partners today?"* code searched, among others, "how do you find people
    to climb with reddit" (8 of 8 results relevant) and a disconfirming query, "find people to climb with works fine
    without an app".
-5. **Check the evidence (code).** Findings that fail any check are dropped or marked (section 5). The
+5. **Check the evidence (code).** Findings that fail any check are dropped or marked (section 6). The
    partner-finding question was answered: climbers use Reddit threads and Meetup groups. The willingness-to-pay
    question had no usable evidence, so the memo says so instead of guessing.
 6. **Economics (code).** With no price evidence, the price is an $8/month placeholder, labelled as such. A solo
@@ -82,7 +150,7 @@ the demo.
    for 4 weeks, for $100-300. Build the app only if 30+ climbers take part each week, at least 50% of requests find a
    partner, and at least 30% return in week 3.
 
-## 4. Design choice: a small, local model with small calls
+## 5. Design choice: a small, local model with small calls
 
 We run Qwen 2.5 7B Instruct locally through Ollama and keep every model call small; code owns everything else.
 
@@ -101,14 +169,14 @@ returns a short JSON answer (about 450 tokens for an analyst). Temperature is 0.
 numbers in the memo always add up.
 
 **Trade-off.** Code can check words, numbers and places, but not meaning. A finding that reuses the right words while
-misreading its source can pass (section 7).
+misreading its source can pass (section 8).
 
 **Alternatives we did not take.** One large prompt that writes the whole report would be simpler, but its numbers and
 claims could not be checked one by one, and a 4,096-token window cannot hold the evidence. A hosted model would read
 better, but costs money per run and sends the founder's idea to a third party. We tested the size choice directly with
-an ablation (section 6).
+an ablation (section 7).
 
-## 5. Evidence and interpretation
+## 6. Evidence and interpretation
 
 The system met 4 of its 5 goals on the climbing idea; it missed "no false claims", the goal that matters most for
 trust.
@@ -151,7 +219,7 @@ claim-support accuracy from 0.75 to 0.94. Trust is not yet fully earned: errors 
 which keyword checks cannot see. The memo is a sound first pass, but a founder should still open the key sources
 before acting.
 
-## 6. Ablation: Qwen 2.5 3B vs 7B
+## 7. Ablation: Qwen 2.5 3B vs 7B
 
 To test the model choice, we ran the same code, settings and idea with the smaller 3B model. 7B was more careful; 3B
 was 4.5x faster.
@@ -171,9 +239,9 @@ and business reasoning scored the same; free search returned little on feasibili
 
 **Caveats.** One run per model, one idea, scored by our own team (0 = wrong or misleading, 3 = specific and
 evidenced). The two runs searched the live web 14 minutes apart, so the evidence differed as well as the model. This is
-a first look, not proof that 7B is better in general. 7B also had its own errors (section 5).
+a first look, not proof that 7B is better in general. 7B also had its own errors (section 6).
 
-## 7. Limitation: checks match words, not meaning
+## 8. Limitation: checks match words, not meaning
 
 A claim can pass every check and still be false. In the 3B run, the report said *"Climbers in Pittsburgh are willing
 to pay."* The source it cited was a Reddit post from someone looking for outdoor climbing partners, with nothing about
@@ -200,9 +268,9 @@ then gives a counting method instead of a number. Repairs rarely improved a ques
 Economics defaults are labelled rules of thumb. Results come from one idea; a second concept was run only on stub
 data.
 
-## 8. Presentation: 13 slides in about 9 minutes 35 seconds
+## 9. Presentation: 14 slides in about 9 minutes 50 seconds
 
-The talk follows the rubric in order and lands the takeaway before the 10-minute mark, with about 25 seconds to spare.
+The talk follows the rubric in order and lands the takeaway before the 10-minute mark, with about 10 seconds to spare.
 The deck is [presentation/Final_Presentation_AI_Startup_CoFounder.pptx](../presentation/Final_Presentation_AI_Startup_CoFounder.pptx);
 each slide's speaker notes carry its script and time.
 
@@ -212,20 +280,21 @@ each slide's speaker notes carry its script and time.
 | 2 | The problem, and who it's for | Problem and goal | 0:45 |
 | 3 | What success looks like (five goals) | Problem and goal | 0:30 |
 | 4 | Our solution | Problem and goal | 0:35 |
-| 5 | How it works (five steps) | Agent design | 0:55 |
-| 6 | Inside steps 3 and 4: the 11 questions and the checks | Agent design | 1:00 |
-| 7 | Following one idea, input to decision | Agent design: worked example | 1:00 |
-| 8 | Demo video | Evidence: demo | 1:00 |
-| 9 | Design choice: a small, local model | Agent design: one design choice | 0:50 |
-| 10 | Did it meet our goals? | Evidence: test and interpretation | 0:50 |
-| 11 | Ablation: 3B vs 7B | Evidence: test | 0:40 |
-| 12 | How a false claim got through | Evidence: one limitation | 0:45 |
-| 13 | Takeaway and questions | Close | 0:25 |
+| 5 | How it works (five steps) | Agent design | 0:40 |
+| 6 | The agents behind it: orchestrator, nine agents, the planner loop | Agent design: architecture | 0:55 |
+| 7 | Inside steps 3 and 4: the 11 questions and the checks | Agent design | 0:50 |
+| 8 | Following one idea, input to decision | Agent design: worked example | 0:50 |
+| 9 | Demo video | Evidence: demo | 1:00 |
+| 10 | Design choice: a small, local model | Agent design: one design choice | 0:45 |
+| 11 | Did it meet our goals? | Evidence: test and interpretation | 0:50 |
+| 12 | Ablation: 3B vs 7B | Evidence: test | 0:40 |
+| 13 | How a false claim got through | Evidence: one limitation | 0:45 |
+| 14 | Takeaway and questions | Close | 0:25 |
 
 **Main takeaway.** One line in; a sourced, checked decision memo out, in about 20 minutes, free, on a laptop. Its
 weakness is meaning, not structure.
 
-## 9. Anticipated questions
+## 10. Anticipated questions
 
 Short, direct answers drawn from the project, with the uncertainty stated where it exists.
 
@@ -244,6 +313,12 @@ The memo also says exactly what would flip the verdict.
 **Is 7B really better than 3B?** On our one comparison, yes: 20 vs 12 of 27, and no unsupported claims. But it is one
 run per model, scored by us, with live searches 14 minutes apart. A fair test would freeze the evidence and run each
 model three times with a blind second rater.
+
+**Is this really an agent, or a pipeline?** Both, on purpose. The orchestrator fixes the stage order, and inside it
+nine model roles make the judgements code cannot: what a page says, which names are competitors, whether an answer
+fits its question. One loop is open-ended: the research planner chooses its next search or page to read, within
+budgets and a validator. Autonomy sits where a small model is reliable, and code keeps control everywhere a mistake
+would reach the founder unchecked.
 
 **Why not LangChain or LangGraph?** The workflow is a fixed sequence with bounded loops, so plain Python was simpler to
 test and checkpoint. Every model action is validated by code before it runs. A framework would add little and hide the
