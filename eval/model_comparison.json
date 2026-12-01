@@ -1,0 +1,75 @@
+{
+ "idea": "A social app that helps adult indoor climbers in Pittsburgh find compatible climbing partners based on gym, availability, experience and discipline.",
+ "second_judge": "qwen2.5:14b-instruct",
+ "skipped_not_pulled": [],
+ "scored_with": "current rules (scripts/compare_models.py --summarize)",
+ "rows": [
+  {
+   "model": "qwen2.5:7b-instruct",
+   "verdict": "validate_first",
+   "questions": 12,
+   "answered_or_partial": 4,
+   "usable_findings": 4,
+   "independent_findings": 4,
+   "cited_off_topic": 0,
+   "levels": {
+    "H-D1": "mixed",
+    "H-D2": "contradicted",
+    "H-D3": "none",
+    "H-V1": "weak",
+    "H-V2": "weak",
+    "H-V3": "none",
+    "H-F1": "none",
+    "H-F2": "none"
+   },
+   "direct_competitors": [
+    "ClimbMate"
+   ],
+   "experiments": 3,
+   "model_calls": 32,
+   "first_try_json": 1.0,
+   "tokens": 33949,
+   "minutes": 4.9,
+   "llm_share": 0.894,
+   "skeptic_against": 0,
+   "judged": 2,
+   "judge_changes": 1,
+   "sampled_dropped": 2,
+   "file": "outputs/compare/compare-qwen2.5-7b-instruct.json"
+  },
+  {
+   "model": "qwen2.5:14b-instruct",
+   "verdict": "validate_first",
+   "questions": 12,
+   "answered_or_partial": 2,
+   "usable_findings": 2,
+   "independent_findings": 2,
+   "cited_off_topic": 0,
+   "levels": {
+    "H-D1": "weak",
+    "H-D2": "weak",
+    "H-D3": "none",
+    "H-V1": "weak",
+    "H-V2": "none",
+    "H-V3": "none",
+    "H-F1": "none",
+    "H-F2": "none"
+   },
+   "direct_competitors": [
+    "Gora",
+    "Climbing Buddy"
+   ],
+   "experiments": 3,
+   "model_calls": 35,
+   "first_try_json": 0.97,
+   "tokens": 39232,
+   "minutes": 10.3,
+   "llm_share": 0.928,
+   "skeptic_against": 0,
+   "judged": 1,
+   "judge_changes": 1,
+   "sampled_dropped": 0,
+   "file": "outputs/compare/compare-qwen2.5-14b-instruct.json"
+  }
+ ]
+}

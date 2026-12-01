@@ -291,6 +291,9 @@ def render_appendix(model: dict, data: Optional[dict] = None) -> str:
     for qid, q in model["questions"].items():
         L.append("### %s %s" % (qid, q["question"]))
         L.append("")
+        if q.get("origin"):
+            L.append("- Question source: %s" % {"model": "written by the question planner", "model-rewritten":
+                                                "rewritten by the question planner"}.get(q["origin"], "catalogue"))
         L.append("- Status: %s; attempts: %s%s" % (STATUS_WORD.get(q["status"], q["status"]), q.get("attempt", 1),
                                                   ("; repair reason: " + q["repair_reason"]) if q.get(
                                                       "repair_reason") else ""))
@@ -412,6 +415,12 @@ def _agentic(d: dict) -> List[str]:
         return []
     qs = (d.get("v4") or {}).get("questions") or {}
     L = ["", "## J. Agent decisions", ""]
+    qp = ag.get("question_plan") or {}
+    if qp.get("proposed"):
+        L.append("- Question planner: %d proposed; %d catalogue questions rewritten (%s), %d new (%s), %d rejected%s." % (
+            qp["proposed"], len(qp.get("rewritten", [])), ", ".join(qp.get("rewritten", [])) or "-",
+            len(qp.get("added", [])), ", ".join(qp.get("added", [])) or "-", len(qp.get("rejected", [])),
+            (" (" + "; ".join(x["reason"] for x in qp.get("rejected", [])[:3]) + ")") if qp.get("rejected") else ""))
     dec = [e for e in ag.get("decisions", []) if e.get("asked") not in (None, "final")]
     if dec:
         start = (ag["decisions"][0] or {}).get("pivotality", {})

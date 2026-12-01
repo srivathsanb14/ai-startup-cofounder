@@ -18,25 +18,32 @@ validated data.
 ## How it works
 
 ```
- idea ─► read the idea ─► find competitors ─► 9-14 research questions ─► check the evidence ─► decide ─► memo
-         (model)          (model + search)    (one small model call       (code)                 (code)
-                                               each, searches for and
-                                               against the idea)
+ idea ─► clarify ─► brief ─► competitors ─► question planner ─► decision planner ⇄ analysts ─► skeptic ─► judges ─► decide ─► memo
+        (founder)  (model)   (model+search)  (model writes,       (code: most          (model)    (model)    (7B+14B)  (code)
+                                             code checks)         pivotal next)                                       ▲        │
+                                                                                                                      └────────┘ experiment results (founder)
 ```
 
-Small, schema-constrained calls to **Qwen 2.5 7B Instruct** (open weights, run locally with Ollama, about 5 GB of
+Small, schema-constrained calls to **Qwen 2.5 7B Instruct** (open weights, run locally with Ollama, 4.8 GB of
 memory). Code does the searching, the validation, the arithmetic, the verdict and the experiments. Plain Python, no
-agent framework; every stage is checkpointed. Architecture: an orchestrator runs nine narrow agents (coordinator,
-brief, research planner, competitor extractor, profiler, summariser, fact-checker, question analyst, question critic);
-only the research planner steers a loop, and code validates each action it proposes. Agent roster and control flow:
-[docs/REPORT.md](docs/REPORT.md#3-agent-architecture). Details: [docs/DESIGN.md](docs/DESIGN.md).
+agent framework; one model server, every stage checkpointed.
+
+**Agentic layer.** A *question planner* (a model) writes the idea's research questions and code checks them; a *decision planner* asks next about whichever assumption could still flip the verdict and
+re-ranks after every answer; the most decisive questions are sampled three times and kept only where samples agree;
+a *skeptic* agent searches for evidence against the top assumptions; *two judges* (7B and an optional 14B) re-read
+every finding that moves the verdict, with a hidden control item; a larger model can take over questions the main
+one cannot answer; *lessons* from earlier runs steer searches; and the *founder* answers clarifying questions before
+research and feeds experiment results back into the verdict (`python -m startup_cofounder.update`). Agent roster,
+control flow and instances: [docs/REPORT.md](docs/REPORT.md#3-agent-architecture), [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Results
 
-On the climbing idea with the 7B model: 0 of 43 cited sources off topic, every memo number traced, 3 experiments with
-thresholds, 22 minutes on an 8 GB laptop. Two evidence levels were still overstated. An ablation with Qwen 2.5 3B
-on the same code was 4x faster but scored 12/27 against 20/27 and accepted two unsupported claims.
-Details and caveats: [docs/EVALUATION.md](docs/EVALUATION.md).
+On the climbing idea, a full 7B run met 4 of 5 goals: 0 of 43 cited sources off topic, every memo number traced, 3
+experiments with thresholds, 22 minutes on an older 8 GB laptop (about 5 minutes on an Apple M5). It missed "no false
+claims": two evidence levels were overstated. On frozen evidence, the agentic layer left the answer rate unchanged
+(2 of 12 vs 2 of 11) but changed which findings count: the judges corrected one overstated assumption and missed one.
+3B vs 7B: 12 vs 20 of 27 on our rubric; 7B vs 14B: 14B kept the right competitors but answered fewer questions in
+twice the time. Details and caveats: [docs/EVALUATION.md](docs/EVALUATION.md), [eval/model_comparison.md](eval/model_comparison.md).
 
 The project report is in [docs/REPORT.md](docs/REPORT.md) (Word copy in [presentation/](presentation/), with the slides
 and a 60-second demo recording). An example run of the climbing idea is in [outputs/](outputs/).
@@ -72,9 +79,9 @@ Web search works without keys (DuckDuckGo); `BRAVE_API_KEY` or `SEARXNG_URL` mak
 |---|---|
 | `startup_cofounder/` | The workflow (module map in [docs/DESIGN.md](docs/DESIGN.md#6-modules)) |
 | `app.py`, `.streamlit/` | Streamlit app |
-| `tests/` | 98 tests, no network or model needed (`pytest -q`) |
-| `eval/` | Validator benchmark, demo cases on existing businesses, gold labels, an example memo |
-| `scripts/` | Ollama setup, model benchmark, context measurement, one-click run scripts |
+| `tests/` | 119 tests, no network or model needed (`pytest -q`) |
+| `eval/` | Validator benchmark (incl. judges), model comparison table, demo cases on existing businesses, gold labels |
+| `scripts/` | Ollama setup, per-call GPU benchmark (`bench_models.py`), whole-run model comparison (`compare_models.py`), one-click run scripts |
 | `docs/` | [REPORT](docs/REPORT.md), [DESIGN](docs/DESIGN.md), [CONFIGURATION](docs/CONFIGURATION.md), [EVALUATION](docs/EVALUATION.md) |
 | `outputs/` | Example run of the climbing idea (memo, appendix, JSON); new runs are git-ignored |
 | `presentation/` | Final slides, demo video, project report (Word) |

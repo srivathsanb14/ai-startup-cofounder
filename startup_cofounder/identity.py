@@ -17,6 +17,11 @@ import re
 from typing import Dict, Iterable, List, Sequence
 from urllib.parse import urlparse
 
+DIGITAL = re.compile(r"\b(apps?|platform|website|web ?site|online|software|saas|mobile|ios|android|tool|service "
+                     r"that|network|community app|marketplace|finder)\b", re.I)
+_PLACE = r"(gym|studio|caf[eé]|restaurant|shop|store|venue|cent(?:er|re)|club|bar|hotel|clinic|facility|boulders)"
+VENUE_NAME = re.compile(r"\b%ss?\b" % _PLACE, re.I)  # "ASCEND Climbing Gym", "Iron City Boulders"
+VENUE_SELF = re.compile(r"\b(is|are|operates|runs|offers) (an? |the )?([\w-]+ ){0,3}%ss?\b" % _PLACE, re.I)
 RELATIONS = ("direct", "substitute", "adjacent", "irrelevant", "unresolved")
 COUNTED = ("direct", "substitute", "adjacent")
 AGGREGATORS = ("wikipedia.org", "news.google.com", "tripadvisor.", "indeed.com", "capterra.", "g2.com", "reddit.com",
@@ -174,6 +179,41 @@ def classify(profile: dict, name: str, ledger, book, ids: Sequence[str]) -> dict
         reasons.append("reclassified %s -> direct by code: its description addresses the same need (\"%s\")"
                        % (relation, ", ".join(words[:3]).lower()))
         relation = "direct"
+    # The description is the model's; it counts only if the identity sources back it up. A made-up description
+    # ("a climbing partner app") attached to a name found on a software-listing page is not an identity.
+    if relation in COUNTED and support:
+        body = " ".join(s.text for s in srcs if s)
+        words = _terms(description) - _terms(" ".join(GENERIC)) - _terms(name)
+        grounded = len(words & _terms(body)) / len(words) if words else 1.0
+        listing_only = len(support) < 2 and all(any(a in domain_of(s.url) for a in AGGREGATORS) for s in srcs if s)
+        if grounded < 0.3 or listing_only:
+            relation = "unresolved"
+            reasons.append("only a listing page names it" if listing_only else
+                           "its description is not backed by its sources (%.0f%% of its words appear there)"
+                           % (100 * grounded))
+    # Same customers is not the same product: a climbing gym serves climbers but does not compete with an app.
+    # The model judges what kind of thing the candidate is and whether it is the founder's kind of product, with a
+    # quote; code accepts the judgement only if the quote appears in the identity sources. Without a usable judgement
+    # a narrow fallback applies: a self-described venue cannot be a direct competitor of a software product.
+    if relation == "direct":
+        same = str(profile.get("same_kind") or "").strip().lower()
+        quote = str(profile.get("kind_quote") or "")
+        body = " ".join(s.text for s in srcs if s)
+        qt = _terms(quote)
+        grounded_quote = len(qt) >= 2 and len(qt & _terms(body)) / len(qt) >= 0.8
+        if same == "no" and grounded_quote:
+            relation = "adjacent"
+            reasons.append("model: not the same kind of product (%s: \"%s\")" % (
+                str(profile.get("kind") or "other")[:40], quote[:80]))
+        elif same != "yes" or not grounded_quote:
+            seen = "%s %s" % (name, description)
+            # a venue in the name ("ASCEND Climbing Gym") outweighs a description that calls it an app, which is
+            # usually the founder's idea copied onto the candidate
+            venue = VENUE_NAME.search(name) or (VENUE_SELF.search(description) and not DIGITAL.search(seen))
+            if DIGITAL.search("%s %s" % (frame.category, frame.idea)) and venue:
+                relation = "adjacent"
+                reasons.append("not the same kind of product: the founder builds software, this is a venue or "
+                               "physical business (fallback rule)")
     domain = official_domain(name, srcs, str(profile.get("url") or ""))
     out = dict(profile)
     out.update({

@@ -1,0 +1,146 @@
+"""Question planner: the model writes the research questions for THIS idea; code checks them.
+
+The catalogue in questions.py is a safety net, not the plan. The planner agent reads the founder's brief and the
+assumptions map and writes, for each assumption, the questions an analyst should answer: in the idea's own terms
+(climbers, gyms and belay partners, not "customers" and "venues"), each with web searches for it and one looking for
+evidence against it. It may also add questions the catalogue does not have.
+
+Code then decides what is used:
+
+* a question must name an assumption that exists, be a real question (8-40 words, ends with "?") and come with at
+  least two usable searches (3-120 characters, no URLs or control characters, not repeated);
+* a rewritten question keeps the checking rules of the catalogue question it replaces (preferred source types, what
+  a finding must mention, whether it must be local), because those rules belong to the assumption, not the wording;
+* a new question gets the rules of its assumption's main catalogue question;
+* every decisive assumption keeps at least one question; anything the model leaves out or gets wrong falls back to
+  the catalogue, so a failed planner call costs nothing but specificity.
+
+Each question records where it came from: "model" (new), "model-rewritten" or "catalogue".
+"""
+from __future__ import annotations
+
+import copy
+import re
+from typing import List, Optional, Sequence, Tuple
+
+from .relevance import terms
+
+PLAN_SCHEMA = {"type": "object", "properties": {"questions": {"type": "array", "items": {"type": "object",
+               "properties": {"replaces": {"type": "string"}, "hypothesis": {"type": "string"},
+                              "question": {"type": "string"}, "searches": {"type": "array", "items": {"type": "string"}},
+                              "search_against": {"type": "string"}},
+               "required": ["hypothesis", "question", "searches"]}}}, "required": ["questions"]}
+PLAN_TEXT = ('{"questions": [{"replaces": "<catalogue id it improves, e.g. Q-C1, or NEW>", "hypothesis": "<H-.. id>", '
+             '"question": "<one specific question in the idea\'s own terms>", "searches": ["<web search>", '
+             '"<web search>"], "search_against": "<a search that would find evidence AGAINST the assumption>"}]}')
+PLAN_MISSION = ("You plan desk research for a founder. For the ASSUMPTIONS below, write the questions an analyst should "
+                "answer to test them, in the idea's own words (its real customers, places and activities). Improve "
+                "every DRAFT question (set replaces to its id, e.g. Q-C1) and add at most 3 NEW ones that matter "
+                "for this idea. Each question needs two short web searches that would find people's own discussions, "
+                "counts or prices, and one search that would find evidence against the assumption. At most 14 "
+                "questions. Do not answer the questions.")
+MAX_NEW = 3
+URL_RX = re.compile(r"https?://|[;|`$<>{}\\]")
+
+
+def prompt(brief, catalogue: Sequence) -> Tuple[str, str]:
+    hyps = "\n".join("%s (%s, importance %d): %s" % (h.id, h.category, h.importance, h.statement)
+                     for h in brief.hypotheses)
+    draft = "\n".join("%s [%s]: %s" % (q.id, ", ".join(q.hypotheses), q.text) for q in catalogue)
+    system = "ROLE: qplanner\n%s\nReply with ONE JSON object:\n%s" % (PLAN_MISSION, PLAN_TEXT)
+    user = "%s\nASSUMPTIONS:\n%s\nDRAFT QUESTIONS:\n%s\n" % (brief.context(), hyps, draft)
+    return system, user
+
+
+def _query(text) -> Optional[str]:
+    q = " ".join(str(text or "").split())
+    if not (3 <= len(q) <= 120) or URL_RX.search(q) or not terms(q):
+        return None
+    return q
+
+
+def _question_ok(text: str) -> bool:
+    words = len(text.split())
+    return 8 <= words <= 40 and text.rstrip().endswith("?")
+
+
+def merge(brief, catalogue: Sequence, raw: Optional[dict]) -> Tuple[List, dict]:
+    """Return (questions to research, log). Never fewer assumptions covered than the catalogue."""
+    qs = [copy.deepcopy(q) for q in catalogue]
+    by_id = {q.id: q for q in qs}
+    for q in qs:
+        q.origin = "catalogue"
+    hyp_ids = {h.id for h in brief.hypotheses}
+    log = {"proposed": 0, "rewritten": [], "added": [], "rejected": []}
+    items = (raw or {}).get("questions") if isinstance((raw or {}).get("questions"), list) else []
+    seen_queries = set()
+    common = terms(" ".join([brief.target_customer, brief.geography, brief.category, brief.product]))
+    valid = []
+    for it in items[:16]:
+        if not isinstance(it, dict):
+            continue
+        log["proposed"] += 1
+        text = " ".join(str(it.get("question", "")).split())
+        hid = str(it.get("hypothesis", "")).strip().upper()
+        queries = []
+        for s_ in it.get("searches") or []:
+            q = _query(s_)
+            if q and q.lower() not in seen_queries:
+                queries.append(q)
+                seen_queries.add(q.lower())
+        why = ("unknown assumption %s" % hid if hid not in hyp_ids else
+               "not a question of 8-40 words" if not _question_ok(text) else
+               "fewer than two usable searches" if len(queries) < 2 else "")
+        if why:
+            log["rejected"].append({"question": text[:120], "reason": why})
+            continue
+        valid.append({"text": text, "hid": hid, "queries": queries, "against": _query(it.get("search_against")),
+                      "target": str(it.get("replaces", "")).strip().upper()})
+
+    def score(v, q):
+        # the draft whose main assumption it is, then shared distinctive words (words every question has don't count)
+        shared = (terms(v["text"]) - common) & (terms(q.text + " " + " ".join(q.keywords)) - common)
+        return 2 * (q.hypotheses[0] == v["hid"]) + len(shared) + 0.5 * (len(q.hypotheses) == 1)
+
+    assign = {}
+    for i, v in enumerate(valid):  # explicit, valid "replaces" first
+        if v["target"] in by_id and v["target"] not in assign.values() and v["hid"] in by_id[v["target"]].hypotheses:
+            assign[i] = v["target"]
+    pairs = sorted(((score(v, q), i, q.id) for i, v in enumerate(valid) if i not in assign
+                    for q in qs if v["hid"] in q.hypotheses), key=lambda x: -x[0])
+    for sc, i, qid in pairs:  # then the best remaining matches, one question per draft
+        if i not in assign and qid not in assign.values():
+            assign[i] = qid
+    new_n = 0
+    for i, v in enumerate(valid):
+        if i in assign:
+            base = by_id[assign[i]]
+            base.text = v["text"]
+            base.queries = [("web_search", q) for q in v["queries"][:3]] + list(base.queries)[:1]
+            if v["against"]:
+                base.disconfirm = [("web_search", v["against"])]
+            base.keywords = sorted(set(base.keywords) | (terms(v["text"]) & terms(" ".join(v["queries"]))))[:20]
+            base.origin = "model-rewritten"
+            log["rewritten"].append(base.id)
+            continue
+        if new_n >= MAX_NEW:
+            log["rejected"].append({"question": v["text"][:120], "reason": "more than %d new questions" % MAX_NEW})
+            continue
+        model_q = next((q for q in catalogue if v["hid"] in q.hypotheses), None)
+        if model_q is None:
+            log["rejected"].append({"question": v["text"][:120], "reason": "no catalogue rules for %s" % v["hid"]})
+            continue
+        new_n += 1
+        nq = copy.deepcopy(model_q)
+        nq.id, nq.text, nq.hypotheses = "Q-N%d" % new_n, v["text"], [v["hid"]]
+        nq.queries = [("web_search", q) for q in v["queries"][:3]]
+        nq.disconfirm = [("web_search", v["against"])] if v["against"] else []
+        nq.keywords = sorted(terms(v["text"]) | terms(" ".join(v["queries"])))[:20]
+        nq.origin = "model"
+        qs.append(nq)
+        for h in brief.hypotheses:
+            if h.id == v["hid"] and nq.id not in h.questions:
+                h.questions.append(nq.id)
+        log["added"].append(nq.id)
+    log["questions"] = len(qs)
+    return qs, log

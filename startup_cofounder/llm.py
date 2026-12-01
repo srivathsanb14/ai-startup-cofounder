@@ -148,6 +148,8 @@ class MockLLM:
         if role == "qcritic":
             return json.dumps({"verdicts": [{"id": q, "verdict": "yes", "reason": "[mock]"}
                                             for q in re.findall(r"^(Q-[A-Z]\d+) \|", first_user, re.M)]})
+        if role == "qplanner":  # the mock keeps the catalogue (the merge logic is tested with scripted replies)
+            return json.dumps({"questions": []})
         if role == "judge":  # passage check by word overlap; stance from the claimed direction words (conservative)
             items = []
             for iid, finding, passage, hyp in re.findall(

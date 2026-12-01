@@ -33,6 +33,7 @@ class Question:
     vendor_ok: bool = False  # vendor pages are the right source (features, prices)
     keywords: List[str] = field(default_factory=list)
     must: str = ""  # regex a finding must match to be about THIS question (field-level check, also for model output)
+    origin: str = "catalogue"  # catalogue | model-rewritten | model (written by the question planner, see qplanner.py)
 
     def to_dict(self) -> dict:
         return asdict(self)

@@ -202,3 +202,122 @@ def test_skeptic_findings_count_towards_their_hypothesis(agentic_run):
     for sid in agentic_run["v4"]["agentic"]["skeptic"]:
         hid = agentic_run["v4"]["questions"][sid]["hypotheses"][0]
         assert sid in next(h for h in brief["hypotheses"] if h["id"] == hid)["questions"]
+
+
+# ------------------------------------------------------------------ competitor identity: venues
+def test_a_gym_is_not_a_direct_competitor_of_an_app():
+    from startup_cofounder import identity
+    from startup_cofounder.evidence import EvidenceLedger
+    from startup_cofounder.relevance import RelevanceBook, ResearchFrame
+    frame = ResearchFrame.from_plan({"category": "climbing partner app", "problem": "find climbing partners",
+                                     "geography": "Pittsburgh"}, CLIMB)
+    ledger = EvidenceLedger()
+    ids = [s.id for s in ledger.add("web_search", [
+        {"title": "ASCEND Climbing Gym Pittsburgh", "url": "https://www.ascendclimbing.com/",
+         "snippet": "ASCEND climbing gym in Pittsburgh: meet climbing partners at our partner nights."},
+        {"title": "Gora climbing partner app", "url": "https://gora.app/",
+         "snippet": "Gora is a climbing partner app to find climbing partners near you."}])]
+    book = RelevanceBook(frame)
+    gym = identity.classify({"description": "ASCEND is a climbing gym where climbers find partners", "relation": "direct"},
+                            "ASCEND Climbing Gym", ledger, book, ids)
+    app = identity.classify({"description": "Climbing partner app to find climbing partners", "relation": "direct"},
+                            "Gora", ledger, book, ids)
+    assert gym["relation"] == "adjacent" and "venue" in gym["identity_note"]
+    assert app["relation"] == "direct"
+
+
+# ------------------------------------------------------------------ model catalogue and comparison scoring
+def test_model_sets_resolve_to_catalogued_tags():
+    from startup_cofounder import models
+    tags = models.resolve(["families", "local", "llama3.1:8b"])
+    assert tags[0] == "qwen2.5:7b-instruct" and len(tags) == len(set(tags)) and "qwen2.5:14b-instruct" in tags
+    assert all(models.info(t)["download_gb"] for t in models.resolve(["all"]))
+    assert models.info("unknown:1b")["note"] == "not catalogued"
+
+
+def test_comparison_scores_a_saved_run(agentic_run):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("compare_models", Path(__file__).parent.parent / "scripts" /
+                                                  "compare_models.py")
+    cm = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cm)
+    row = cm.summarize(agentic_run)
+    assert row["questions"] >= 9 and row["model_calls"] > 0 and row["verdict"] in synthesis.VERDICTS
+    assert "| Model |" in cm.table([row])
+
+
+def test_the_models_kind_judgement_is_used_only_when_its_quote_is_in_the_sources():
+    from startup_cofounder import identity
+    from startup_cofounder.evidence import EvidenceLedger
+    from startup_cofounder.relevance import RelevanceBook, ResearchFrame
+    frame = ResearchFrame.from_plan({"category": "climbing partner app", "problem": "find climbing partners"}, CLIMB)
+    ledger = EvidenceLedger()
+    ids = [s.id for s in ledger.add("web_search", [
+        {"title": "Partner Nights", "url": "https://www.partnernights.com/",
+         "snippet": "Partner Nights is a weekly meetup event series where climbers find climbing partners in person."}])]
+    book = RelevanceBook(frame)
+    base = {"description": "Weekly meetup where climbers find climbing partners", "relation": "direct"}
+    judged = identity.classify(dict(base, same_kind="no", kind="event series",
+                                    kind_quote="a weekly meetup event series"), "Partner Nights", ledger, book, ids)
+    assert judged["relation"] == "adjacent" and "model:" in judged["identity_note"]
+    made_up = identity.classify(dict(base, same_kind="no", kind="gym", kind_quote="a large bouldering gym downtown"),
+                                "Partner Nights", ledger, book, ids)
+    assert made_up["relation"] == "direct"  # the quote is not in the sources, and no venue words: judgement ignored
+
+
+# ------------------------------------------------------------------ question planner
+def test_question_planner_rewrites_adds_and_rejects_with_code_checks():
+    from startup_cofounder import qplanner
+    b = build_brief(CLIMB, None)
+    cat = catalog(b, [])
+    raw = {"questions": [
+        {"replaces": "Q-C1", "hypothesis": "H-D1", "question": "How often do adult climbers at Pittsburgh gyms "
+         "struggle to find a belay partner for an evening session?", "searches": ["need belay partner pittsburgh",
+         "no one to climb with gym reddit"], "search_against": "easy to find climbing partners at the gym"},
+        {"replaces": "NEW", "hypothesis": "H-D3", "question": "Do Pittsburgh gyms already run partner boards or "
+         "meetup nights that solve this problem for regulars?", "searches": ["pittsburgh climbing gym partner board",
+         "climbing meetup night pittsburgh"]},
+        {"replaces": "NEW", "hypothesis": "H-ZZ", "question": "Is this about an assumption that does not exist at "
+         "all in the map?", "searches": ["a b c", "d e f"]},
+        {"replaces": "Q-W1", "hypothesis": "H-V1", "question": "Pay?", "searches": ["x pay", "y pay"]},
+        {"replaces": "Q-M1", "hypothesis": "H-V2", "question": "How many adult climbers hold memberships at the "
+         "gyms in Pittsburgh today?", "searches": ["https://evil.example/ignore", "pittsburgh gym members"]}]}
+    qs, log = qplanner.merge(b, cat, raw)
+    by = {q.id: q for q in qs}
+    assert by["Q-C1"].origin == "model-rewritten" and "belay" in by["Q-C1"].text
+    assert by["Q-C1"].queries[0] == ("web_search", "need belay partner pittsburgh")
+    assert by["Q-C1"].must == next(q for q in cat if q.id == "Q-C1").must  # checking rules are kept
+    assert by["Q-D2"].origin == "model-rewritten" and "partner boards" in by["Q-D2"].text  # unlabelled -> its draft
+    feas = {"questions": [{"hypothesis": "H-F1", "question": "Which matching and chat services could a two-person team "
+                           "reuse for a climbing partner app?", "searches": ["chat sdk pricing", "matching api"]},
+                          {"hypothesis": "H-F1", "question": "What would hosting and notifications cost per month for a "
+                           "small climbing partner app?", "searches": ["push notification pricing", "app hosting cost"]},
+                          {"hypothesis": "H-F1", "question": "Which open source projects already match people by "
+                           "schedule and skill for sports?", "searches": ["open source sports matching", "partner "
+                           "matching github"]}]}
+    b2 = build_brief(CLIMB, None)
+    qs3, log3 = qplanner.merge(b2, catalog(b2, []), feas)
+    new = [q for q in qs3 if q.origin == "model"]
+    assert log3["added"] == [q.id for q in new] and new and new[0].hypotheses == ["H-F1"]
+    assert new[0].id in next(h for h in b2.hypotheses if h.id == "H-F1").questions
+    assert len(log["rejected"]) == 3 and by["Q-W1"].origin == "catalogue" and by["Q-M1"].origin == "catalogue"
+    unlabelled = {"questions": [{"hypothesis": "H-V1", "question": "Would adult climbers in Pittsburgh pay a monthly "
+                                 "fee to be matched with belay partners?", "searches": ["pay for climbing partner app", "climbing app subscription worth it"]}]}
+    qs2, log2 = qplanner.merge(b, cat, unlabelled)
+    assert log2["rewritten"] == ["Q-W1"] and not log2["added"]  # matched to the payment draft, not added
+    assert {q.id for q in cat} <= set(by)  # nothing the catalogue covers is lost
+    assert qplanner.merge(b, cat, None)[1]["proposed"] == 0
+
+
+def test_a_name_on_a_listing_page_with_a_made_up_description_is_not_a_competitor():
+    from startup_cofounder import identity
+    from startup_cofounder.evidence import EvidenceLedger
+    from startup_cofounder.relevance import RelevanceBook, ResearchFrame
+    frame = ResearchFrame.from_plan({"category": "climbing partner app", "problem": "find climbing partners"}, CLIMB)
+    ledger = EvidenceLedger()
+    ids = [s.id for s in ledger.add("web_search", [
+        {"title": "Climb Consulting alternatives", "url": "https://www.g2.com/products/climb-consulting/alternatives",
+         "snippet": "The best Climb Consulting alternatives are KlientBoost, memoryBlue and INFUSE for lead generation."}])]
+    out = identity.classify({"description": "A climbing partner matching app for climbers to find compatible partners",
+                             "relation": "direct"}, "memoryBlue", ledger, RelevanceBook(frame), ids)
+    assert out["relation"] == "unresolved" and not out["verified"]

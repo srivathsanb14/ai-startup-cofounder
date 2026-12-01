@@ -116,6 +116,7 @@ def claim_support_published(runs, gold):
     res = _score([(a, b) for a, b, _ in pairs], lambda x: x != "unsupported", lambda x: x != "unsupported")
     res["exact_match"] = round(sum(1 for a, b, _ in pairs if a == b) / len(pairs), 2)
     res["errors"] = [(i, a, b) for a, b, i in pairs if (a != "unsupported") != (b != "unsupported")]
+    res["_pred"] = {i: b != "unsupported" for a, b, i in pairs}
     return res
 
 
@@ -163,7 +164,64 @@ def live_checker(runs, gold, model: str, base_url: str):
     return res
 
 
-def run(model=None, base_url="http://localhost:11434/v1") -> dict:
+def live_judges(runs, gold, models, base_url: str):
+    """The pipeline's decisive-finding judges (verify.py) on the gold claims: each model answers 'does the PASSAGE
+    state the FINDING?' with a control item per batch; votes combine as in the pipeline. Reports each judge alone,
+    the two-judge combination, and the published layer with the judges' downgrades applied on top."""
+    from startup_cofounder import verify
+    from startup_cofounder.config import Config
+    from startup_cofounder.extract import Extractor
+    from startup_cofounder.llm import OpenAICompatLLM
+    rows = []
+    for g in gold["claims"]:
+        c = _claim(runs, g)
+        rows.append({"id": c["id"], "finding": c["text"][:300], "passage": (c.get("passage") or "")[:450],
+                     "hypothesis": "Customers have this problem and would pay for a product that solves it."})
+    judged = []
+    for model in models:
+        ex = Extractor(OpenAICompatLLM(Config.from_env(model=model, base_url=base_url, backend="openai")))
+        fn = lambda system, user, schema, ex=ex: ex.run("judge", system, user, schema)  # noqa: E731
+        votes, controls = {}, []
+        for k in range(0, len(rows), 4):
+            batch = [dict(r) for r in rows[k:k + 4]]
+            ctrl = dict(batch[0], id="bench-K%d" % k, passage=claimlib.CONTROL_PASSAGE)
+            batch.insert(len(batch) // 2 + 1, ctrl)
+            j = verify.ask_judge(model, fn, batch, ctrl["id"], 4096, 1600)
+            controls.append(j["control"])
+            for rid, v in j["votes"].items():
+                votes[rid] = dict(v, reliable=j["reliable"])
+        judged.append({"model": model, "votes": votes, "controls": controls})
+    accept_gold = lambda x: x != "unsupported"  # noqa: E731
+    out = {}
+
+    def keep(rid, js):
+        f = {"id": rid, "status": "supported", "stance": "neutral"}
+        verify.combine(f, [{"reliable": j["votes"].get(rid, {}).get("reliable", False), "votes": j["votes"]}
+                           for j in js])
+        return f["status"] not in ("unsupported", "contradicted")
+
+    for j in judged:
+        pairs = [(g["label"], keep(g["id"], [j]), g["id"]) for g in gold["claims"]]
+        r = _score([(a, b) for a, b, _ in pairs], accept_gold, lambda x: x)
+        r["control_probes"] = j["controls"]
+        r["errors"] = [(i, a) for a, b, i in pairs if accept_gold(a) != b]
+        out["judge alone (%s)" % j["model"]] = r
+    if len(judged) > 1:
+        pairs = [(g["label"], keep(g["id"], judged), g["id"]) for g in gold["claims"]]
+        r = _score([(a, b) for a, b, _ in pairs], accept_gold, lambda x: x)
+        r["errors"] = [(i, a) for a, b, i in pairs if accept_gold(a) != b]
+        out["two judges combined"] = r
+    pub = claim_support_published(runs, gold)
+    published = {i: p for i, p in pub.get("_pred", {}).items()}
+    if published:
+        pairs = [(g["label"], published[g["id"]] and keep(g["id"], judged), g["id"]) for g in gold["claims"]]
+        r = _score([(a, b) for a, b, _ in pairs], accept_gold, lambda x: x)
+        r["errors"] = [(i, a) for a, b, i in pairs if accept_gold(a) != b]
+        out["published + judges"] = r
+    return out
+
+
+def run(model=None, base_url="http://localhost:11434/v1", judges=None) -> dict:
     runs, gold = _load()
     out = {"relevance gate": relevance(runs, gold), "source type": source_types(runs, gold),
            "claim support (code only)": claim_support_code(runs, gold),
@@ -172,15 +230,20 @@ def run(model=None, base_url="http://localhost:11434/v1") -> dict:
            "competitor identity": identity_layer(runs, gold)}
     if model:
         out["fact-checker live (%s)" % model] = live_checker(runs, gold, model, base_url)
+    if judges:
+        out.update(live_judges(runs, gold, judges, base_url))
+    for r in out.values():
+        r.pop("_pred", None)
     return out
 
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--model", help="also measure this local model as the fact-checker (Ollama must be running)")
+    p.add_argument("--judges", nargs="+", help="also measure these models as the decisive-finding judges")
     p.add_argument("--base-url", default="http://localhost:11434/v1")
     args = p.parse_args(argv)
-    res = run(args.model, args.base_url)
+    res = run(args.model, args.base_url, args.judges)
     print("| Layer | Cases | Accuracy | False accept | False reject |\n|---|---|---|---|---|")
     for name, r in res.items():
         print("| %s | %s | %s | %s | %s |" % (name, r["n"], r.get("accuracy"), r.get("false_accept", "-"),

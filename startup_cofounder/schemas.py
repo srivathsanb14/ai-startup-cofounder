@@ -34,6 +34,7 @@ PROFILE = obj({
                                                                        "unresolved"]}, "pricing": STR, "strengths": STRS, "weaknesses": STRS,
     "verified_differences": STRS, "unknowns": STRS,
     "source_ids": STRS, "findings": FINDINGS,
+    "kind": STR, "kind_quote": STR, "same_kind": {"type": "string", "enum": ["yes", "no", "unclear"]},
 }, ["name", "description", "intended_customer", "relation", "pricing", "strengths", "weaknesses", "source_ids",
     "findings"])
 

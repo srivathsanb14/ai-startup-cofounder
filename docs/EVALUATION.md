@@ -46,13 +46,50 @@ a claim about paying whose cited text never mentions money, but in general the c
 for local market counts, feasibility and competitor complaints; results may not generalise beyond this idea (a second
 concept, `eval/examples/`, was run on stub data only).
 
+## 1b. The agentic layer, on frozen evidence
+
+Search results are cached, so runs of the same idea within the cache window read identical evidence
+(`CACHE_TTL_HOURS` extends the window). Climbing idea, Qwen 2.5 7B, Apple M5:
+
+| | Layer off | Layer on (14B second judge) |
+|---|---|---|
+| Questions answered at least partly | 2 of 12 | 2 of 11 |
+| Usable findings (independent) | 2 (2) | 2 (2) |
+| Decisive findings re-read by judges | - | 2, both changed |
+| Verdict | validate first | validate first |
+| Model calls / tokens / minutes | 25 / 27,024 / 3.5 | 35 / 42,457 / 4.4 |
+
+**Judges alone** on the layer-off run's two decisive findings (both judges passed every control): one overstated
+assumption corrected (an outdoor-climbing Reddit post counted as proof of enough indoor climbers: cold start
+supported -> weak), one debatable demotion (the same post for "reachable through existing channels"), and one miss
+(both judges accepted "NIVA and Gora exist, indicating the problem is significant" as support for the problem).
+
+**Run-to-run variation.** Three 7B runs with the layer on answered 0, 2 and 4 of 12 questions. Differences of one
+or two questions between settings are within that noise; several runs per setting are needed for firm conclusions.
+
+**Judges on the validator gold set** (`python eval/validator_benchmark.py --judges qwen2.5:7b-instruct
+qwen2.5:14b-instruct`, 16 claims, all control probes passed): 7B alone 0.81 (0 false accepts, 3 false rejects),
+14B alone 0.94 (1 / 0), both combined 0.94 (1 / 0), published checks + judges 0.94 (1 / 0). The judges match the
+published checks on claim support; their added value is the stance check.
+
+**Model size on frozen evidence** (`scripts/compare_models.py --models local --second-judge
+qwen2.5:14b-instruct`): 7B answered 4 of 12 questions in 4.9 minutes (32 calls, 33,949 tokens, 100% first-try JSON);
+14B answered 2 of 12 in 10.3 minutes (35 calls, 39,232 tokens, 97%) and kept the two right partner-finding apps as
+direct competitors. Full table: `eval/model_comparison.md`. On a bigger machine,
+`scripts/compare_models.py --models all --pull` adds Llama 3.1/3.2, Mistral, Gemma 2/3, Qwen 3, Phi-4 mini, Granite
+and OLMo.
+
+**Question planner** (latest run, `outputs/climbing-agentic.json`): 10 questions proposed, 0 rejected, 9 drafts
+rewritten, 1 new; 0 of 13 questions answered. An early matching rule paired two questions with the wrong drafts in
+this run (fixed; replayed reply now pairs correctly). Planner on vs off over several runs is not yet measured.
+
 ## 2. Automated tests
 
 ```bash
 pytest -q
 ```
 
-98 tests, no network or model: evidence ledger and relevance gate, competitor identity, finding validation and
+119 tests, no network or model: evidence ledger and relevance gate, competitor identity, finding validation and
 question fit, economics, synthesis and verdict, publication gate, token fitting, time budget, checkpoints and resume,
 regenerating saved runs, and the full workflow with scripted models (including models that return invalid JSON, cite
 the wrong company or describe a product instead of customers). Two saved real runs in `tests/fixtures/` are used as

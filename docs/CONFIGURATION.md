@@ -36,6 +36,21 @@ Real environment variables override `.env`; command-line flags override both.
 | `RESUME` | `1` | `0` ignores checkpoints from an interrupted run |
 | `ILLUSTRATIVE_PROJECTION` | `0` | `1` shows a labelled 5-year projection even without evidence-based inputs |
 
+**Agentic layer** (see DESIGN.md, section 2b)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DECISION_PLANNER` | `1` | Ask questions in order of how much their assumptions can change the verdict |
+| `DECISION_STOP` | `0` | `1` skips questions that can no longer change the verdict (faster, less coverage) |
+| `VERIFY_DECISIVE` | `1` | Judges re-read the findings that move the verdict |
+| `SECOND_JUDGE_MODEL` | empty | A different model as the second judge (e.g. `qwen2.5:14b-instruct`) |
+| `SKEPTIC` | `2` | Red-team investigations of the most decisive assumptions (`0` = off) |
+| `CONSISTENCY_SAMPLES` | `3` | Samples for the most decisive questions (`1` = off) |
+| `CONSISTENCY_QUESTIONS` | `2` | How many questions get sampled |
+| `ESCALATE_MODEL` | empty | Larger model for questions the main model could not answer |
+| `LESSONS` | `1` | Read and write query lessons in `.cache/lessons.json` |
+| `CACHE_TTL_HOURS` | `24` | How long search results stay cached; raise it to freeze the evidence for comparisons |
+
 **Tools**
 
 | Variable | Default | Meaning |
@@ -80,6 +95,25 @@ Every run records token estimates, model seconds and the largest prompt in `run_
 **Main and fast model.** Most calls (coordinator, brief, competitor candidates and profiles, analysts, review,
 fact-checker) are extraction and use the fast model; the competitor summary uses the main model. With one model for
 both (the default) nothing is swapped in and out of memory.
+
+## Comparing models
+
+`startup_cofounder/models.py` lists twelve open-weight models with their Ollama tags, sizes and licences: Qwen 2.5
+(3B, 7B, 14B), Qwen 3 8B, Llama 3.2 3B and 3.1 8B, Mistral 7B, Gemma 2 9B and 3 12B, Phi-4 mini, Granite 3.3 8B and
+OLMo 2 7B. Any tag works as `LLM_MODEL`, `SECOND_JUDGE_MODEL` or `ESCALATE_MODEL`.
+
+```bash
+.venv/bin/python scripts/compare_models.py --print-pull --models all       # pull commands and sizes (~58 GB total)
+.venv/bin/python scripts/compare_models.py --models families --pull        # pull what is missing, then compare
+.venv/bin/python scripts/compare_models.py --models sizes small --second-judge qwen2.5:14b-instruct
+.venv/bin/python scripts/compare_models.py --summarize outputs/a.json outputs/b.json   # score saved runs
+```
+
+Sets: `local` (7B, 14B), `sizes` (Qwen 3B/7B/14B), `families` (one model per family at 7-9B), `small` (3-4B), `all`.
+Each model runs the full pipeline on the same idea with the search cache frozen (`CACHE_TTL_HOURS=720`), so every
+model reads identical web evidence; lessons are off. Results: `eval/model_comparison.md` and `.json`, memos in
+`outputs/compare/`. Models that are not pulled are skipped and listed. For per-call speed and memory on a GPU:
+`scripts/bench_models.py --realistic --models <tags>`.
 
 ## Search providers
 

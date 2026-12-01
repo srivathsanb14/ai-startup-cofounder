@@ -169,7 +169,8 @@ class Analyst:
         ids += self.read_best(q, ids, vendors)
         ids += [i for i in shared_ids if i not in ids]  # shared evidence store: what other agents already found
         pk = packet(q, ids, self.ledger, self.book, vendors)
-        result = {"id": q.id, "topic": q.topic, "question": q.text, "extract": q.extract, "hypotheses": q.hypotheses,
+        result = {"id": q.id, "topic": q.topic, "question": q.text, "origin": getattr(q, "origin", "catalogue"),
+                  "extract": q.extract, "hypotheses": q.hypotheses,
                   "queries": log,
                   "candidate_ids": ids[:60], "packet": [s.id for s in pk], "attempt": (prior or {}).get("attempt", 0) + 1,
                   "repair_reason": repair or ""}

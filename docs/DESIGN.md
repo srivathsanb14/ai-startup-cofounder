@@ -23,14 +23,14 @@ outline and Strategyzer's assumptions mapping (test the important assumptions wi
 | Coordinator | `pipeline._plan` | 1 | A research frame (category, customer, payer, geography) used to score every source |
 | Read the idea | `brief.py` | 1 | The founder's words are kept: a restatement that adds concept-changing words is rejected and flagged; geography and exclusions only if the founder stated them. Code builds the assumptions map (desirability, viability, feasibility; about 9 hypotheses, ranked by importance) |
 | Find competitors | `pipeline._competitors`, `identity.py`, `competitors.py` | 1-2 candidate calls, 1 per profile (`COMPETITOR_PROFILES`), 1 summary, 1 batched claim check | Names must appear in the evidence; a competitor is verified only when sources show its name with the product category; relation is direct / substitute / adjacent / irrelevant / unresolved |
-| Question catalogue | `questions.py` | none | 9-14 questions from the brief, plus questions for network products and the business archetype. Each has preferred source types, targeted queries, a disconfirming query, fallback queries and a field check |
+| Question catalogue and planner | `questions.py`, `qplanner.py` | 1 | The planner model writes the idea's questions; code validates them against the catalogue's 9-14 template questions, plus questions for network products and the business archetype. Each has preferred source types, targeted queries, a disconfirming query, fallback queries and a field check |
 | Question analysts | `analyst.py` | 1 per question | Packet of at most 6 items, at most 2 per website; findings validated (section 4); "answered" only with independent support |
 | Question review and repairs | `analyst.review_answers`, `pipeline._run_questions` | 1 + up to `QUESTION_REPAIRS` | The weakest important questions are re-asked with different source types; a repair is kept only if it measurably improves |
 | Economics | `economics.py` | none | All arithmetic (section 5) |
 | Synthesis | `synthesis.py` | none | Evidence level per hypothesis, cross-question checks, 3-5 key findings, a conditional verdict, 2-3 experiments |
 | Report | `report.py`, `memo.py`, `render.py` | none | 7-section memo and appendix built from validated data; consistency check and publication gate |
 
-A typical 7B run makes 20-30 model calls. Retrieval is not a model call.
+A typical 7B run makes 25-35 model calls (about 4-5 minutes on an Apple M5 GPU). Retrieval is not a model call.
 
 **Research loop.** The competitor step runs a bounded loop: seed searches, the relevance gate, deterministic
 reformulation when nothing relevant comes back, and at most `PLANNER_STEPS` model-proposed actions
@@ -49,6 +49,29 @@ run is labelled partial. Searches and page reads are capped per step and per run
 **Experiments.** Code, not the model, writes the experiments: it picks the most important hypotheses with the least
 evidence and fills a stage-appropriate template (for the climbing idea: pair climbers by hand at one gym for 4 weeks,
 $100-300, pass if 30+ climbers a week take part, half find a partner and 30% return in week 3).
+
+## 2b. Agentic layer
+
+Five mechanisms make the workflow goal-directed rather than a fixed sequence. All are on by default except the ones
+that need a second model; each is recorded in the run's JSON (`v4.agentic`) and appendix section J.
+
+| Mechanism | Module | What it does | Setting |
+|---|---|---|---|
+| Question planner | `qplanner.py` | A model writes the idea's research questions (rewriting the catalogue's drafts and adding up to 3 new ones), each tied to an assumption with two searches and one search against; code accepts only valid questions, keeps the checking rules of the assumption, and falls back to the catalogue | always on with a model |
+| Decision-driven planning | `decision.py` | Before each question, code computes how *pivotal* each decisive assumption is: the share of possible outcomes of the other unresolved assumptions in which resolving this one flips the verdict (a Banzhaf index over `synthesis.verdict`). The next question is the one informing the most pivotal assumption; scores are recomputed after every answer and also choose repairs, skeptic targets and sampled questions. Optional early stop skips questions that can no longer change the verdict | `DECISION_PLANNER`, `DECISION_STOP` |
+| Two-judge verification | `verify.py` | Every finding that moves an evidence level is re-read on a tiny input (finding, exact cited passage, hypothesis) by one or two judges: does the passage state it, and does it bear on the hypothesis? A hidden control item per batch catches a judge that agrees with everything. Votes can demote a finding or neutralise its stance | `VERIFY_DECISIVE`, `SECOND_JUDGE_MODEL` |
+| Skeptic (red team) | `redteam.py` | For the most decisive assumptions, a skeptic agent searches for failures, people managing without the product, refusals to pay, and accepts only evidence against; its findings join that assumption's evidence | `SKEPTIC` (number of assumptions) |
+| Self-consistency | `analyst.consensus` | The most decisive questions are asked several times (hotter samples); a finding is kept only if a majority of samples contain it (same source, similar wording) | `CONSISTENCY_SAMPLES`, `CONSISTENCY_QUESTIONS` |
+| Model escalation | `analyst.investigate` | When the main model finds nothing usable in a non-empty packet, a larger model re-reads it; kept only if better | `ESCALATE_MODEL` |
+| Lessons across runs | `lessons.py` | Queries that led to usable findings, queries that found nothing, off-topic hosts; recalled for ideas with shared category terms. Only where to look is learned, never what a source says | `LESSONS` |
+| Founder in the loop | `founder.py`, `update.py` | Up to three clarifying questions before research (code-detected gaps); experiment results recorded afterwards become founder-reported evidence and the verdict is recomputed | `--clarify`; `python -m startup_cofounder.update` |
+
+**How many model instances.** One model server (Ollama) and, by default, one loaded model (Qwen 2.5 7B, 4.8 GB)
+serve every role. A role is a prompt with its own schema and reply cap, not a separate process, so the twelve roles are
+twelve kinds of call to the same weights. Calls run one at a time because a single GPU serialises generation; searches
+and page reads run in parallel threads (`MAX_WORKERS`) because they wait on the network. Optional extra instances,
+loaded side by side in the same server: `SECOND_JUDGE_MODEL` (e.g. Qwen 2.5 14B, 9.5 GB) for an independent second
+reading, `ESCALATE_MODEL` for hard questions, and `LLM_FAST_MODEL` to split extraction from summary calls.
 
 ## 3. Outputs
 
@@ -122,6 +145,26 @@ The memo flags a borrowed or placeholder price, free alternatives, an unknown lo
 5,000 active users in one place or above 20% of a counted market, and negative contribution. A five-year cohort
 projection appears only when price and market count are evidence-based (or `ILLUSTRATIVE_PROJECTION=1`).
 
+**Business-type splits** (`archetypes.py`). Code classifies how the idea makes money from the founder's own words
+(never inventing a model they did not imply), and the research and the economics caveats branch on it:
+
+| Type | Extra research queries | Economics treatment |
+|---|---|---|
+| Consumer app (freemium) | app-store prices, freemium conversion, mobile developer salaries | low paying share, 15% store fee dominate contribution |
+| B2B / SaaS subscription | ARPU benchmarks, customer acquisition cost, engineer salaries | per-account price, 3% payment fee, every account pays |
+| Marketplace | take rate, two-sided unit economics, marketplace funding | caveat: map take rate x volume to a monthly contribution; cold start first-order |
+| Services | hourly rates, consultant salaries, agency margins | caveat: capacity-bound, break-even in engagements, not installs |
+| Hardware | bill of materials, unit manufacturing cost, hardware funding | caveat: MVP cash and variable cost are placeholders until a BOM is researched |
+
+The three cost scenarios above (solo founder, part-time team, venture-backed team) are the organisational split.
+
+**Financial sources for private companies.** Private startups publish no accounts, so the cost question (Q-O1)
+searches free sources that index them: Crunchbase (funding rounds, headcount hints, categories), Glassdoor (salary
+ranges for the team-cost assumptions), news funding announcements, and SEC EDGAR when a comparable is public. Both
+Crunchbase and Glassdoor put most detail behind a login, so the system sees only what search results and public
+pages show; a figure counts only if it appears in that text, and it is labelled as a company or salary estimate, not
+customer evidence.
+
 ## 6. Modules
 
 | Module | Responsibility |
@@ -135,6 +178,7 @@ projection appears only when price and market count are evidence-based (or `ILLU
 | `economics.py`, `synthesis.py` | Economics; hypotheses, checks, verdict, experiments |
 | `report.py`, `memo.py`, `render.py`, `regenerate.py` | Report model, Markdown, re-rendering saved runs |
 | `llm.py`, `extract.py`, `tokens.py`, `schemas.py`, `jsonutil.py` | Model clients, schema-constrained calls with repair, token budgets |
+| `decision.py`, `verify.py`, `redteam.py`, `lessons.py`, `founder.py` | Agentic layer: decision-driven planning, two-judge verification, skeptic, lessons, founder loop |
 | `budget.py`, `checkpoint.py`, `config.py`, `metrics.py`, `text.py` | Time budget, checkpoints, settings, run metrics, formatting |
 | `tools/` | Web, news, Wikipedia and Hacker News search; page fetch; cache and offline mode |
 

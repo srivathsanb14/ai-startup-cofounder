@@ -27,7 +27,7 @@ from . import claims as claimlib
 from . import competitors as comp
 from . import decision, identity, metrics, retrieval, schemas, tokens
 from . import lessons as lessonslib
-from . import redteam
+from . import qplanner, redteam
 from . import verify as verifylib
 from . import questions as qlib
 from .agents import AgentResult
@@ -69,7 +69,10 @@ PROFILE_SCHEMA = ('{"name": "", "url": "<official site if in the evidence>", "de
                   '"weaknesses": ["<only if the evidence shows it; never \'no information\'>"], '
                   '"verified_differences": ["<difference from the founder\'s idea shown by evidence>"], '
                   '"unknowns": ["<what the evidence does not say>"], "source_ids": ["E1"], '
-                  '"findings": [{"claim": "", "kind": "fact|estimate", "source_ids": ["E1"]}]}')
+                  '"findings": [{"claim": "", "kind": "fact|estimate", "source_ids": ["E1"]}], '
+                  '"kind": "<what kind of thing it is: e.g. mobile app, website, climbing gym, forum, agency>", '
+                  '"kind_quote": "<exact words from the evidence that show what kind of thing it is>", '
+                  '"same_kind": "yes|no|unclear"}')
 SUMMARY_SCHEMA = ('{"summary": "<3-4 sentences>", "differentiation": "<why a customer might switch to the founder\'s '
                   'product>", "differentiation_status": "established|hypothesis", "switch_reasons": [""], '
                   '"unknowns": ["<what is not known about the alternatives>"], '
@@ -167,6 +170,15 @@ class Pipeline:
         self.budget = RunBudget()
         self.started = time.monotonic()
         Http.configure(config.cache_dir, config.offline)
+        # CACHE_TTL_HOURS > 24 freezes the evidence, e.g. so a model comparison reads identical search results
+        Http.ttl_seconds = int(float(os.environ.get("CACHE_TTL_HOURS", "24")) * 3600)
+
+    def _qplan(self, b, qs) -> dict:
+        system, user = qplanner.prompt(b, qs)
+        user = tokens.shorten(user, tokens.prompt_budget(self.config.context_tokens, self._reply("qplanner"))
+                              - tokens.estimate(system))
+        out, err = self.ex_fast.run("qplanner", system, user, qplanner.PLAN_SCHEMA)
+        return out if out is not None else {"__error__": err}
 
     def _extractor_for(self, model: str) -> Optional[Extractor]:
         """A separate model client (second judge, escalation), or None when not configured."""
@@ -335,7 +347,9 @@ class Pipeline:
         head = ("IDEA: %s\nRESEARCH FRAME: %s\nCANDIDATE: %s\nTASK: Describe what this product is and who it is for, "
                 "using only evidence that is clearly about this product. relation: direct (same need, same customer), "
                 "substitute (other way the same customer meets the need), adjacent (same customer, other need), "
-                "irrelevant (a different business that shares the name), unresolved (evidence unclear). If pricing is "
+                "irrelevant (a different business that shares the name), unresolved (evidence unclear). same_kind: is it "
+                "the same kind of product as the founder's (for example both apps), not merely serving the same "
+                "customers? A gym, shop, club or agency that serves the same people is 'no'. If pricing is "
                 "not in the evidence write 'not found in sources'.\n" % (r.focus, r.frame.describe(), name))
         user, kept, _ = self._fit(system, head, lines, "", "profile")
         out, _ = self.ex_fast.run("profile", system, user, schemas.PROFILE)
@@ -488,6 +502,16 @@ class Pipeline:
         r.stage("section:competitor", lambda: self._competitors(r, sections_left=4))
         names, _, _ = self._comp_context(r)
         qs = qlib.catalog(b, names)
+        model_on = cfg.backend != "none"
+        # the question planner writes this idea's questions; code validates them and keeps the catalogue as fallback
+        qplan_log: dict = {"proposed": 0}
+        if model_on and self._research_available():
+            raw_plan = r.stage("qplan", lambda: self._qplan(b, qs))
+            qs, qplan_log = qplanner.merge(b, qs, raw_plan if isinstance(raw_plan, dict) else None)
+            bd["hypotheses"] = [h.to_dict() for h in b.hypotheses]
+            self._emit("pipeline", "planning", "question planner: %d rewritten, %d new, %d rejected" % (
+                len(qplan_log.get("rewritten", [])), len(qplan_log.get("added", [])),
+                len(qplan_log.get("rejected", []))))
         comps_raw = [c for c in (r.state["raw"].get("section:competitor") or {}).get("competitors", [])
                      if isinstance(c, dict)]
 
@@ -499,7 +523,6 @@ class Pipeline:
             self._emit("pipeline", "lessons", "%d earlier run(s): %d queries promoted, %d skipped" % (
                 lessons_log["records"], lessons_log["promoted"], lessons_log["dropped"]))
 
-        model_on = cfg.backend != "none"
         an = analystlib.Analyst(r.ledger, r.index, r.book, b, self._run_limits,
                                 lambda role, status, detail, **k: self._emit(role, status, detail, **k),
                                 self._extract_fn("analyst") if model_on else None,
@@ -645,7 +668,8 @@ class Pipeline:
             trace=r.trace + [{"type": "selection", **e} for e in r.selection_log], run_info=self._run_info(WORKFLOW_VERSION, stats, cfg),
             v4={"brief": bd, "questions": results, "question_review": verdicts or {}, "repairs": repair_log,
                 "illustrative_projection": cfg.illustrative_projection,
-                "agentic": {"decisions": decisions, "skeptic": skeptic_ids, "verification": verification,
+                "agentic": {"question_plan": qplan_log,
+                            "decisions": decisions, "skeptic": skeptic_ids, "verification": verification,
                             "lessons": lessons_log,
                             "consistency": {k: v["consistency"] for k, v in results.items() if v.get("consistency")},
                             "escalations": {k: v["escalation"] for k, v in results.items() if v.get("escalation")},

@@ -181,10 +181,13 @@ def show(data: dict, stem: str, path: Optional[Path] = None) -> None:
             kept = [f for f in q.get("findings") or [] if f.get("role") == "finding"]
             ids = [i for f in kept for i in f.get("source_ids") or []] or q.get("packet") or []
             searches = q.get("queries") or []
-            _html('<div class="q"><div class="head"><div><div class="qid">%s · %s</div><div class="text">%s</div></div>'
+            origin = {"model": "written by the planner", "model-rewritten": "rewritten by the planner"}.get(
+                q.get("origin", ""), "from the catalogue" if q.get("origin") else "")
+            _html('<div class="q"><div class="head"><div><div class="qid">%s · %s%s</div><div class="text">%s</div></div>'
                   '<span class="pill %s">%s</span></div><div class="ans">%s</div><div class="meta">%d searches · '
                   '%d of %d results relevant · sources %s</div></div>'
-                  % (E(q["id"]), E(q.get("topic", "").upper()), E(q.get("question", "")), cls, name,
+                  % (E(q["id"]), E(q.get("topic", "").upper()), (" · " + E(origin)) if origin else "",
+                     E(q.get("question", "")), cls, name,
                      E(short(q.get("answer") or q.get("unknown") or "No usable evidence found.", 320)), len(searches),
                      sum(s.get("relevant") or 0 for s in searches), sum(s.get("results") or 0 for s in searches),
                      _sources(ids, sources) or "none"))
@@ -324,8 +327,9 @@ if not go:
     st.write("")
     cols = st.columns(3, gap="medium")
     for col, (n, title, text) in zip(cols, [
-            ("1", "Research", "The idea becomes about a dozen focused questions: the problem, current workarounds, "
-                              "willingness to pay, local market, channels, feasibility and risks."),
+            ("1", "Research", "A planner model writes about a dozen questions for your idea: the problem, current "
+                              "workarounds, paying, local market, channels, risks. Code asks first whichever could "
+                              "change the verdict."),
             ("2", "Check", "Each finding must be on topic, local, backed by its cited passage and by more than the "
                            "vendor's own pages. Every number in the memo is traced to its data."),
             ("3", "Decide", "Code works out lean costs and break-even, gives a conditional recommendation and two or "
