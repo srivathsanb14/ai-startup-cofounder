@@ -55,7 +55,7 @@ Here's what each box does. Green parts are model agents: they read and write. Gr
 
 ### 7. How the web search works  (0:35, at 3:35, Jacob Barry)
 
-Who does the web search? Not the agents. Planners only propose short queries, and code checks each one. Code runs the search on DuckDuckGo, Google News, Wikipedia and Hacker News, throws away off-topic results before any model sees them, reads the best page in full, and hands each analyst at most six sources, each with an ID it must cite. Every run has a budget: 45 searches and 16 page reads, four at a time, and results are cached for a day so runs can be repeated.
+Who does the web search? Not the agents. An agent only asks: a planner proposes a short search, like this one for our climbing idea. Everything in the middle is our own code, with no model: it checks the search is a real one, runs it on DuckDuckGo, Google News, Wikipedia and Hacker News, scores every result against the idea and drops the off-topic ones, like a social-services agency that happens to be called Alternatives, and reads the best page into passages. Then an analyst gets at most six sources, each with an ID, and may cite only those. Why code and not the agent? A small model browsing on its own wanders off topic; this way every source is filtered, stored and traceable.
 
 ### 8. Design choice: research that runs on your own laptop  (0:45, at 4:10, Jacob Barry)
 
