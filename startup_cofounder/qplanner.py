@@ -13,8 +13,10 @@ Code then decides what is used:
 * a rewritten question keeps the checking rules of the catalogue question it replaces (preferred source types, what
   a finding must mention, whether it must be local), because those rules belong to the assumption, not the wording;
 * a new question gets the rules of its assumption's main catalogue question;
-* every decisive assumption keeps at least one question; anything the model leaves out or gets wrong falls back to
-  the catalogue, so a failed planner call costs nothing but specificity.
+* each draft the joint plan skips goes back to the model on its own ("rewrite this one question for this idea"): a 7B
+  model writes one question per assumption and ignores drafts it is not pointed at, so a joint retry repeats the gap;
+* the catalogue text is used only if the model fails outright (no model, or no valid reply after every pass), so
+  every decisive assumption keeps a question even then.
 
 Each question records where it came from: "model" (new), "model-rewritten" or "catalogue".
 """
@@ -42,7 +44,19 @@ PLAN_MISSION = ("You plan desk research for a founder. For the ASSUMPTIONS below
                 "that would find evidence against the assumption. At most 14 "
                 "questions. Do not answer the questions.")
 MAX_NEW = 3
+MAX_SINGLE = 6  # focused one-draft calls after the joint plan
 URL_RX = re.compile(r"https?://|[;|`$<>{}\\]")
+
+
+SINGLE_SCHEMA = {"type": "object", "properties": {"question": {"type": "string"},
+                 "searches": {"type": "array", "items": {"type": "string"}}, "search_against": {"type": "string"}},
+                 "required": ["question", "searches"]}
+SINGLE_TEXT = ('{"question": "<the question, rewritten for this idea>", "searches": ["<web search>", "<web search>"], '
+               '"search_against": "<a search that would find evidence AGAINST it>"}')
+SINGLE_MISSION = ("You plan desk research for a founder. Rewrite the ONE question below for this idea: keep what it asks, "
+                  "but use the idea's own words (its real customers, places and activities). One question, 8-30 words. "
+                  "Add two web searches of 3-8 keywords, typed the way a person searches (not questions), and one that "
+                  "would find evidence against it. Do not answer it.")
 
 
 def prompt(brief, catalogue: Sequence) -> Tuple[str, str]:
@@ -52,6 +66,22 @@ def prompt(brief, catalogue: Sequence) -> Tuple[str, str]:
     system = "ROLE: qplanner\n%s\nReply with ONE JSON object:\n%s" % (PLAN_MISSION, PLAN_TEXT)
     user = "%s\nASSUMPTIONS:\n%s\nDRAFT QUESTIONS:\n%s\n" % (brief.context(), hyps, draft)
     return system, user
+
+
+def single_prompt(brief, q) -> Tuple[str, str]:
+    """A focused call for one draft the joint plan skipped: a 7B model follows 'rewrite this one question' far more
+    reliably than 'improve every draft', where it writes one question per assumption and ignores the rest."""
+    system = "ROLE: qplanner\n%s\nReply with ONE JSON object:\n%s" % (SINGLE_MISSION, SINGLE_TEXT)
+    user = "%s\nQUESTION TO REWRITE: %s\n" % (brief.context(), q.text)
+    return system, user
+
+
+def apply_single(brief, qs: Sequence, qid: str, raw: Optional[dict]) -> Tuple[List, dict]:
+    """Use a single-draft reply as that draft's question, with the same code checks as the joint plan."""
+    q = next(x for x in qs if x.id == qid)
+    item = dict(raw) if isinstance(raw, dict) else {}
+    item.update({"replaces": qid, "hypothesis": q.hypotheses[0]})
+    return merge(brief, qs, {"questions": [item]} if raw else None, max_new=0, loose=True)
 
 
 QUESTION_RX = re.compile(r"^(how|what|which|who|why|when|where|is|are|do|does|can|should)\b|\?$", re.I)
@@ -76,8 +106,12 @@ def _question_ok(text: str) -> bool:
     return 8 <= words <= 30 and text.rstrip().endswith("?") and text.count("?") == 1 and not TWO_PART.search(text)
 
 
-def merge(brief, catalogue: Sequence, raw: Optional[dict], max_new: int = MAX_NEW) -> Tuple[List, dict]:
-    """Return (questions to research, log). Never fewer assumptions covered than the catalogue."""
+def merge(brief, catalogue: Sequence, raw: Optional[dict], max_new: int = MAX_NEW,
+          loose: bool = False) -> Tuple[List, dict]:
+    """Return (questions to research, log). Never fewer assumptions covered than the catalogue.
+
+    loose=True (the narrower passes): a valid question may fill any draft still waiting, matched by what it asks,
+    even when the model labelled it with another assumption; it then takes that draft's assumptions and rules."""
     qs = [copy.deepcopy(q) for q in catalogue]
     by_id = {q.id: q for q in qs}
     for q in qs:
@@ -104,7 +138,7 @@ def merge(brief, catalogue: Sequence, raw: Optional[dict], max_new: int = MAX_NE
             if q and q.lower() not in seen_queries:
                 queries.append(q)
                 seen_queries.add(q.lower())
-        why = ("unknown assumption %s" % hid if hid not in hyp_ids else
+        why = ("unknown assumption %s" % hid if hid not in hyp_ids and not loose else
                "not a single question of 8-30 words" if not _question_ok(text) else
                "no usable search (2-8 keywords, not a question)" if not queries else "")
         if why:
@@ -113,18 +147,28 @@ def merge(brief, catalogue: Sequence, raw: Optional[dict], max_new: int = MAX_NE
         valid.append({"text": text, "hid": hid, "queries": queries, "against": _query(it.get("search_against")),
                       "target": str(it.get("replaces", "")).strip().upper()})
 
+    def shared(v, q):  # distinctive words in common (words every question for this idea has don't count)
+        return (terms(v["text"]) - common) & (terms(q.text + " " + " ".join(q.keywords)) - common)
+
     def score(v, q):
-        # the draft whose main assumption it is, then shared distinctive words (words every question has don't count)
-        shared = (terms(v["text"]) - common) & (terms(q.text + " " + " ".join(q.keywords)) - common)
-        return 2 * (q.hypotheses[0] == v["hid"]) + len(shared) + 0.5 * (len(q.hypotheses) == 1)
+        # the draft whose main assumption it is, then shared distinctive words; in the narrow passes what the
+        # question asks counts most, since the model was asked for exactly these drafts
+        if loose:
+            return 2 * len(shared(v, q)) + (v["hid"] in q.hypotheses)
+        return 2 * (q.hypotheses[0] == v["hid"]) + len(shared(v, q)) + 0.5 * (len(q.hypotheses) == 1)
+
+    def fits(v, q):
+        if q.origin != "catalogue":
+            return False
+        return len(shared(v, q)) >= 1 if loose else v["hid"] in q.hypotheses
 
     assign = {}
     for i, v in enumerate(valid):  # explicit, valid "replaces" first
-        if v["target"] in by_id and v["target"] not in assign.values() and v["hid"] in by_id[v["target"]].hypotheses \
-                and by_id[v["target"]].origin == "catalogue":
+        if v["target"] in by_id and v["target"] not in assign.values() and by_id[v["target"]].origin == "catalogue" \
+                and (v["hid"] in by_id[v["target"]].hypotheses or loose):
             assign[i] = v["target"]
     pairs = sorted(((score(v, q), i, q.id) for i, v in enumerate(valid) if i not in assign
-                    for q in qs if v["hid"] in q.hypotheses and q.origin == "catalogue"), key=lambda x: -x[0])
+                    for q in qs if fits(v, q)), key=lambda x: -x[0])
     for sc, i, qid in pairs:  # then the best remaining matches, one question per draft
         if i not in assign and qid not in assign.values():
             assign[i] = qid

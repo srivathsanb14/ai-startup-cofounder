@@ -173,11 +173,12 @@ class Pipeline:
         # CACHE_TTL_HOURS > 24 freezes the evidence, e.g. so a model comparison reads identical search results
         Http.ttl_seconds = int(float(os.environ.get("CACHE_TTL_HOURS", "24")) * 3600)
 
-    def _qplan(self, b, qs) -> dict:
-        system, user = qplanner.prompt(b, qs)
+    def _qplan(self, b, qs, single=None) -> dict:
+        system, user = qplanner.single_prompt(b, single) if single is not None else qplanner.prompt(b, qs)
         user = tokens.shorten(user, tokens.prompt_budget(self.config.context_tokens, self._reply("qplanner"))
                               - tokens.estimate(system))
-        out, err = self.ex_fast.run("qplanner", system, user, qplanner.PLAN_SCHEMA)
+        schema = qplanner.SINGLE_SCHEMA if single is not None else qplanner.PLAN_SCHEMA
+        out, err = self.ex_fast.run("qplanner", system, user, schema)
         return out if out is not None else {"__error__": err}
 
     def _extractor_for(self, model: str) -> Optional[Extractor]:
@@ -509,12 +510,16 @@ class Pipeline:
             raw_plan = r.stage("qplan", lambda: self._qplan(b, qs))
             qs, qplan_log = qplanner.merge(b, qs, raw_plan if isinstance(raw_plan, dict) else None)
             left = qplanner.leftovers(qs)
-            if left and self._research_available():  # one narrower pass for the drafts the planner skipped
-                raw2 = r.stage("qplan2", lambda: self._qplan(b, left))
-                qs, log2 = qplanner.merge(b, qs, raw2 if isinstance(raw2, dict) else None, max_new=0)
+            for q in left[:qplanner.MAX_SINGLE]:  # one focused call per draft the joint plan skipped
+                if not self._research_available():
+                    break
+                raw2 = r.stage("qplan:%s" % q.id, lambda q=q: self._qplan(b, qs, single=q))
+                ok = isinstance(raw2, dict) and "__error__" not in raw2
+                qs, log2 = qplanner.apply_single(b, qs, q.id, raw2 if ok else None)
                 for k in ("rewritten", "added", "rejected"):
                     qplan_log[k] = qplan_log.get(k, []) + log2.get(k, [])
                 qplan_log["proposed"] = qplan_log.get("proposed", 0) + log2.get("proposed", 0)
+            if left:
                 qplan_log["second_pass"] = [q.id for q in left]
             qplan_log["fallback"] = [q.id for q in qplanner.leftovers(qs)]
             bd["hypotheses"] = [h.to_dict() for h in b.hypotheses]

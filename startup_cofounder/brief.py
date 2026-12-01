@@ -270,9 +270,16 @@ def assumptions_map(b: IdeaBrief) -> List[Hypothesis]:
         H.append(Hypothesis("H-F2", "feasibility", "We believe that trust, safety and privacy can be handled without "
                             "heavy moderation costs.", 2, ["Q-F2"], founder_test=False))
     if b.riskiest_assumption and not any(_overlap(b.riskiest_assumption, h.statement) for h in H):
-        H.append(Hypothesis("H-X1", "desirability", "We believe that " + b.riskiest_assumption.rstrip(".") + ".", 3,
+        H.append(Hypothesis("H-X1", "desirability", "We believe that " + _clause(b.riskiest_assumption) + ".", 3,
                             ["Q-C1"]))
     return H
+
+
+def _clause(text: str) -> str:
+    """'That there is demand.' -> 'there is demand' (the model often starts with 'that' or 'we believe that')."""
+    s = " ".join(str(text or "").split()).rstrip(".")
+    s = re.sub(r"^(we believe )?that\s+", "", s, flags=re.I)
+    return s[:1].lower() + s[1:] if s[:2] != s[:2].upper() else s
 
 
 def _overlap(a: str, b: str) -> bool:

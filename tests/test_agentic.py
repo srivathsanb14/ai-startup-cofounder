@@ -373,3 +373,39 @@ def test_a_two_part_question_is_trimmed_to_its_first_question():
     qs, log = qplanner.merge(b, catalog(b, []), raw)
     q = next(x for x in qs if x.id == "Q-C2")
     assert q.origin == "model-rewritten" and q.text.endswith("climbing partners?") and log["trimmed"] == 1
+
+
+def test_narrow_pass_matches_a_question_by_what_it_asks_not_the_label():
+    """Case study: the planner filed 'why did similar climbing apps fail?' under the founder's own assumption (H-X1)
+    instead of the failure draft's (H-D1...), so the template text was used. The narrow pass must take it."""
+    from startup_cofounder import qplanner
+    b = build_brief(CLIMB, None)
+    qs = catalog(b, [])
+    for q in qs:
+        if q.id != "Q-X1":
+            q.origin = "model-rewritten"
+    reply = {"questions": [
+        {"hypothesis": "H-D1", "question": "How often do adult indoor climbers in Pittsburgh look for climbing partners?",
+         "searches": ["adult climbers pittsburgh partners"]},
+        {"hypothesis": "H-X1", "question": "What are the main reasons for the failure or shutdown of similar climbing "
+         "partner apps?", "searches": ["climbing partner app failures", "why climbing apps shut down"]}]}
+    loose, log = qplanner.merge(b, qs, reply, max_new=0, loose=True)
+    x1 = next(q for q in loose if q.id == "Q-X1")
+    assert x1.origin == "model-rewritten" and "shutdown" in x1.text and not qplanner.leftovers(loose)
+    assert x1.hypotheses == ["H-D1", "H-D2", "H-V1"] and log["rewritten"] == ["Q-X1"]
+    draft = next(q for q in qs if q.id == "Q-X1")
+    system, user = qplanner.single_prompt(b, draft)
+    assert "ONE question" in system and draft.text in user
+    one, log1 = qplanner.apply_single(b, qs, "Q-X1", {"question": "Why have climbing partner apps for Pittsburgh "
+                                                      "gym climbers shut down in the past?",
+                                                      "searches": ["climbing partner app shut down"]})
+    x = next(q for q in one if q.id == "Q-X1")
+    assert x.origin == "model-rewritten" and "Pittsburgh" in x.text and log1["rewritten"] == ["Q-X1"]
+    bad, _ = qplanner.apply_single(b, qs, "Q-X1", {"question": "Why?", "searches": ["x y"]})
+    assert next(q for q in bad if q.id == "Q-X1").origin == "catalogue"  # invalid reply: the draft stays
+
+
+def test_founder_assumption_reads_as_one_sentence():
+    from startup_cofounder.brief import _clause
+    assert _clause("That there is demand for it.") == "there is demand for it"
+    assert _clause("We believe that Climbers will pay") == "climbers will pay"
