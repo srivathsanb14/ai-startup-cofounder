@@ -9,7 +9,7 @@ Everything needed to give the final presentation: files, who says what, the full
 | `Final_Presentation_AI_Startup_CoFounder.pptx` | The deck; the demo video is embedded on slide 12, speaker notes on every slide |
 | `Final_Presentation_AI_Startup_CoFounder.pdf` | Backup if PowerPoint or Keynote is not available (no video) |
 | `Demo_AI_Startup_CoFounder.mp4` | The demo on its own, in case the embedded video does not play |
-| `Project_Report_AI_Startup_CoFounder.docx` | The written report; also `docs/REPORT.md` |
+| `Final_Project_Report_AI_Startup_CoFounder.docx` | The written report, in the course template; also `docs/REPORT.md` |
 | `PRESENTER_GUIDE.md` | This guide |
 
 Nothing needs a network connection: the video is embedded, and the live app (section 5) runs on a laptop.
